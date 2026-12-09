@@ -1,0 +1,29 @@
+[package]
+name = "typing-server"
+version = "0.1.0"
+edition = "2021"
+description = "Typing Coach server: serves the web app, stores data in SQLite, handles sign-in and calls the Claude API"
+publish = false
+
+[dependencies]
+typing-core = { path = "../core" }
+argon2 = "0.5"
+axum = "0.8"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+dotenvy = "0.15"
+getrandom = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rpassword = "7"
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "fs"] }
+tower-http = { version = "0.6", features = ["fs", "set-header", "compression-gzip"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

@@ -1,0 +1,29 @@
+//! Typing Coach core.
+//!
+//! Everything in this crate is plain Rust with no browser dependencies, so it can be
+//! unit-tested natively (`cargo test -p typing-core`) and compiled to WebAssembly for
+//! the web app.
+//!
+//! * [`engine`]   – the keystroke-by-keystroke typing session state machine
+//! * [`analysis`] – per-session statistics (WPM, accuracy, per-key and per-bigram data)
+//! * [`profile`]  – long-term, recency-weighted skill profile and weakness ranking
+//! * [`drills`]   – offline practice generators built from your weaknesses
+//! * [`prompt`]   – the shared passage instructions, and the Claude request and response
+//! * [`gemini`]   – the Gemini request (with a cacheable opening) and response
+//! * [`pricing`]  – models, prices and token-cost accounting (incl. cache savings)
+//! * [`api`]      – JSON shapes shared by the web app and the server
+
+pub mod analysis;
+pub mod api;
+pub mod drills;
+pub mod engine;
+pub mod gemini;
+pub mod keyboard;
+pub mod library;
+pub mod pricing;
+pub mod profile;
+pub mod prompt;
+pub mod rng;
+pub mod settings;
+pub mod text;
+pub mod words;

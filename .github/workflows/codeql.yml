@@ -1,0 +1,57 @@
+# CodeQL: GitHub's semantic static analysis (SAST with data-flow and taint
+# tracking) of the Rust code and of these workflow files, using the
+# security-extended query suite. Findings appear under the repository's
+# Security > Code scanning tab and as comments on pull requests.
+#
+# Code scanning is free for public repositories. A private repository needs
+# GitHub Code Security (Advanced Security), so there this workflow skips itself
+# unless you set the repository variable CODE_SCANNING to "true"
+# (Settings > Secrets and variables > Actions > Variables).
+name: CodeQL
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 3" # Wednesdays 04:41 UTC, to pick up new queries
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    if: ${{ !github.event.repository.private || vars.CODE_SCANNING == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write # upload the results to code scanning
+      actions: read # read workflow run details (needed in private repositories)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: rust
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

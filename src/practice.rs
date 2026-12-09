@@ -1,0 +1,855 @@
+//! Practice view: choose a source, type, see results.
+
+use std::time::Duration;
+
+use leptos::prelude::*;
+use leptos::{ev, html};
+use typing_core::analysis::analyze;
+use typing_core::api::RecordSession;
+use typing_core::engine::{CharState, Session, Update as KeyUpdate};
+use typing_core::keyboard::key_label;
+use typing_core::pricing::{model_info, Provider};
+use typing_core::profile::SessionSummary;
+use typing_core::prompt::CATEGORIES;
+use typing_core::settings::{Difficulty, Length};
+use wasm_bindgen::JsCast;
+
+use crate::charts::{LineChart, XKind};
+use crate::state::{
+    category_label, fmt_duration, now_ms, perf_now, AppState, DrillKind, PracticeText,
+    SessionResult, SourceTab, TextKind, View,
+};
+
+#[component]
+pub fn PracticeView() -> impl IntoView {
+    let state = expect_context::<AppState>();
+
+    // Esc restarts the current text (also from the results screen).
+    let handle = window_event_listener(ev::keydown, move |ev| {
+        if ev.key() == "Escape"
+            && state.view.get_untracked() == View::Practice
+            && state.current.with_untracked(Option::is_some)
+            && !is_form_field(&ev)
+        {
+            ev.prevent_default();
+            state.restart();
+        }
+    });
+    on_cleanup(move || handle.remove());
+
+    let stage = move || {
+        state.run.track();
+        match (state.current.get(), state.result.get()) {
+            (_, Some(r)) => view! { <ResultsPanel result=r/> }.into_any(),
+            (Some(t), None) => view! { <TypingArea text=t/> }.into_any(),
+            (None, None) => view! { <Welcome/> }.into_any(),
+        }
+    };
+
+    view! {
+        <section class="practice">
+            <SourcePanel/>
+            <div class="stage">{stage}</div>
+        </section>
+    }
+}
+
+fn is_form_field(ev: &web_sys::KeyboardEvent) -> bool {
+    ev.target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .map(|el| {
+            let tag = el.tag_name().to_ascii_lowercase();
+            tag == "input"
+                || tag == "textarea"
+                || tag == "select"
+                || el.has_attribute("contenteditable")
+        })
+        .unwrap_or(false)
+}
+
+fn blur_active_element() {
+    if let Some(el) = document()
+        .active_element()
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = el.blur();
+    }
+}
+
+// ---------------------------------------------------------------- source panel
+
+#[component]
+fn SourcePanel() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let tab = move |t: SourceTab, label: Signal<String>| {
+        view! {
+            <button
+                class=move || if state.source_tab.get() == t { "tab active" } else { "tab" }
+                on:click=move |_| state.source_tab.set(t)
+            >
+                {move || label.get()}
+            </button>
+        }
+    };
+    let fixed = |s: &'static str| Signal::derive(move || s.to_string());
+    view! {
+        <div class="card source">
+            <div class="tabs" role="tablist">
+                {tab(SourceTab::Ai, Signal::derive(move || format!("✨ {} passage", state.provider().label())))}
+                {tab(SourceTab::Drills, fixed("🎯 Smart drills"))}
+                {tab(SourceTab::Saved, fixed("📚 Saved"))}
+                {tab(SourceTab::Custom, fixed("✏️ Your text"))}
+            </div>
+            {move || match state.source_tab.get() {
+                SourceTab::Ai => view! { <AiSource/> }.into_any(),
+                SourceTab::Drills => view! { <DrillSource/> }.into_any(),
+                SourceTab::Saved => view! { <SavedSource/> }.into_any(),
+                SourceTab::Custom => view! { <CustomSource/> }.into_any(),
+            }}
+        </div>
+    }
+}
+
+#[component]
+fn AiSource() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let settings = state.settings;
+
+    let chips = CATEGORIES
+        .iter()
+        .map(|c| {
+            let id = c.id;
+            view! {
+                <button
+                    class=move || if settings.with(|s| s.category == id) { "chip active" } else { "chip" }
+                    title=c.blurb
+                    on:click=move |_| settings.update(|s| s.category = id.to_string())
+                >
+                    <span class="chip-icon" aria-hidden="true">{c.icon}</span>
+                    {c.label}
+                </button>
+            }
+        })
+        .collect_view();
+
+    let length_seg = Length::ALL
+        .iter()
+        .map(|&l| {
+            view! {
+                <button
+                    class=move || if settings.with(|s| s.length == l) { "seg active" } else { "seg" }
+                    on:click=move |_| settings.update(|s| s.length = l)
+                >
+                    {format!("{} · ~{} words", l.label(), l.words())}
+                </button>
+            }
+        })
+        .collect_view();
+
+    let difficulty_seg = Difficulty::ALL
+        .iter()
+        .map(|&d| {
+            view! {
+                <button
+                    class=move || if settings.with(|s| s.difficulty == d) { "seg active" } else { "seg" }
+                    on:click=move |_| settings.update(|s| s.difficulty = d)
+                >
+                    {d.label()}
+                </button>
+            }
+        })
+        .collect_view();
+
+    let weak_summary = move || {
+        state.profile.with(|p| {
+            let keys = p.weak_keys(4);
+            if keys.is_empty() {
+                "Not enough data yet - type a few passages first.".to_string()
+            } else {
+                let k: Vec<String> = keys.iter().map(|k| key_label(k.key)).collect();
+                let pairs: Vec<String> = p.weak_bigrams(3).into_iter().map(|b| b.bigram).collect();
+                let mut s = format!("Weak keys: {}", k.join(" "));
+                if !pairs.is_empty() {
+                    s.push_str(&format!(" · pairs: {}", pairs.join(" ")));
+                }
+                let words = p.problem_words(6).len();
+                if words > 0 {
+                    s.push_str(&format!(" · {words} problem words"));
+                }
+                s
+            }
+        })
+    };
+
+    let ai_ready = move || state.ai_ready();
+    let model_note = move || {
+        settings.with(|s| {
+            let label = model_info(s.active_model())
+                .map(|m| m.label)
+                .unwrap_or(s.provider.label());
+            match s.provider {
+                Provider::Claude => {
+                    let ttl = match s.cache_ttl {
+                        typing_core::settings::CacheTtl::FiveMinutes => "5-min",
+                        typing_core::settings::CacheTtl::OneHour => "1-hour",
+                    };
+                    format!("{label} · {} effort · {ttl} prompt cache", s.effort)
+                }
+                Provider::Gemini => format!("{label} · {} thinking · automatic caching", s.effort),
+            }
+        })
+    };
+
+    view! {
+        <div class="source-body">
+            <div class="chips">{chips}</div>
+            <Show when=move || settings.with(|s| s.category == "custom")>
+                <input
+                    class="input topic"
+                    type="text"
+                    placeholder="Your topic, e.g. the history of coffee, learning Japanese, chess openings"
+                    prop:value=move || settings.with(|s| s.custom_topic.clone())
+                    on:input=move |ev| settings.update(|s| s.custom_topic = event_target_value(&ev))
+                />
+            </Show>
+            <div class="row wrap">
+                <div class="segmented" aria-label="Length">{length_seg}</div>
+                <div class="segmented" aria-label="Difficulty">{difficulty_seg}</div>
+            </div>
+            <label class="check">
+                <input
+                    type="checkbox"
+                    prop:checked=move || settings.with(|s| s.target_weak)
+                    on:change=move |ev| settings.update(|s| s.target_weak = event_target_checked(&ev))
+                />
+                <span>
+                    <strong>"Target my weak spots"</strong>
+                    <span class="muted">
+                        {move || format!(
+                            " - {} weaves your weak keys, letter pairs, problem words and word-bank words into the passage.",
+                            state.provider().label()
+                        )}
+                    </span>
+                    <br/>
+                    <span class="muted small">{weak_summary}</span>
+                </span>
+            </label>
+            <div class="row">
+                <Show
+                    when=ai_ready
+                    fallback=move || view! {
+                        <button class="btn primary" on:click=move |_| state.view.set(View::Settings)>
+                            {move || format!("Set up {} on the server", state.provider().label())}
+                        </button>
+                    }
+                >
+                    <button
+                        class="btn primary"
+                        disabled=move || state.generating.get()
+                        on:click=move |_| state.generate()
+                    >
+                        {move || if state.generating.get() { "Writing your passage…" } else { "Generate passage" }}
+                    </button>
+                </Show>
+                <span class="muted small">{model_note}</span>
+            </div>
+            <Show when=move || state.generating.get()>
+                <div class="progress-indeterminate" aria-hidden="true"></div>
+            </Show>
+            {move || state.gen_error.get().map(|e| view! { <div class="callout error">{e}</div> })}
+        </div>
+    }
+}
+
+#[component]
+fn DrillSource() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let card = move |kind: DrillKind, title: &'static str, desc: Signal<String>| {
+        view! {
+            <button class="drill-card" on:click=move |_| state.start_drill(kind)>
+                <span class="drill-title">{title}</span>
+                <span class="drill-desc">{desc}</span>
+            </button>
+        }
+    };
+    let weak_desc = Signal::derive(move || {
+        state.profile.with(|p| {
+            let k = p.weak_keys(5);
+            if k.is_empty() {
+                "Built from your weakest keys once the coach has enough data. Starts as a warm-up."
+                    .into()
+            } else {
+                let keys: Vec<String> = k.iter().map(|k| key_label(k.key)).collect();
+                format!(
+                    "Real words packed with your weakest keys: {}",
+                    keys.join(" ")
+                )
+            }
+        })
+    });
+    let problem_desc = Signal::derive(move || {
+        state.profile.with(|p| match p.words.len() {
+            0 => "Words you miss or hesitate on will collect here.".to_string(),
+            n => format!("{n} words you recently missed or slowed down on"),
+        })
+    });
+    let bank_desc = Signal::derive(move || {
+        state.library.with(|l| match l.words.len() {
+            0 => "Save words from your results to practise them here.".to_string(),
+            n => format!("{n} saved words, shuffled"),
+        })
+    });
+    let common_desc =
+        Signal::derive(|| "The 200 most common English words. A good warm-up.".to_string());
+    view! {
+        <div class="source-body">
+            <div class="drill-grid">
+                {card(DrillKind::WeakKeys, "Weak keys", weak_desc)}
+                {card(DrillKind::ProblemWords, "Problem words", problem_desc)}
+                {card(DrillKind::WordBank, "Word bank", bank_desc)}
+                {card(DrillKind::CommonWords, "Common words", common_desc)}
+            </div>
+            <label class="inline-field">
+                "Words per drill"
+                <input
+                    class="input narrow"
+                    type="number"
+                    min="10"
+                    max="200"
+                    step="5"
+                    prop:value=move || state.settings.with(|s| s.drill_words.to_string())
+                    on:change=move |ev| {
+                        if let Ok(n) = event_target_value(&ev).parse::<usize>() {
+                            state.settings.update(|s| s.drill_words = n.clamp(10, 200));
+                        }
+                    }
+                />
+            </label>
+            <p class="muted small">"Drills are generated on your device - free and instant."</p>
+        </div>
+    }
+}
+
+#[component]
+fn SavedSource() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let list = move || {
+        state.library.with(|l| {
+            l.passages
+                .iter()
+                .take(8)
+                .map(|p| {
+                    let id = p.id.clone();
+                    let best = if p.best_wpm > 0.0 { format!("best {:.0} wpm", p.best_wpm) } else { "not practised yet".into() };
+                    view! {
+                        <button class="saved-row" on:click=move |_| state.practice_saved(&id)>
+                            <span class="saved-title">{p.title.clone()}</span>
+                            <span class="muted small">{format!("{} · {}", category_label(&p.category), best)}</span>
+                        </button>
+                    }
+                })
+                .collect_view()
+        })
+    };
+    let random = move |_| {
+        let ids: Vec<String> = state
+            .library
+            .with_untracked(|l| l.passages.iter().map(|p| p.id.clone()).collect());
+        if !ids.is_empty() {
+            let i = (js_sys::Math::random() * ids.len() as f64) as usize;
+            state.practice_saved(&ids[i.min(ids.len() - 1)]);
+        }
+    };
+    view! {
+        <div class="source-body">
+            <Show
+                when=move || state.library.with(|l| !l.passages.is_empty())
+                fallback=|| view! {
+                    <p class="muted">"No saved passages yet. Use ☆ Save on any passage to keep it for later practice."</p>
+                }
+            >
+                <div class="saved-list">{list}</div>
+                <div class="row">
+                    <button class="btn" on:click=random>"Random saved passage"</button>
+                    <button class="btn ghost" on:click=move |_| state.view.set(View::Library)>"Open library"</button>
+                </div>
+            </Show>
+        </div>
+    }
+}
+
+#[component]
+fn CustomSource() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let text = RwSignal::new(String::new());
+    let save = RwSignal::new(true);
+    view! {
+        <div class="source-body">
+            <textarea
+                class="input textarea"
+                rows="4"
+                placeholder="Paste an article, a quote, notes you want to memorise…"
+                prop:value=move || text.get()
+                on:input=move |ev| text.set(event_target_value(&ev))
+            ></textarea>
+            <div class="row">
+                <button
+                    class="btn primary"
+                    on:click=move |_| {
+                        if state.practice_custom(&text.get_untracked(), save.get_untracked()) {
+                            text.set(String::new());
+                        }
+                    }
+                >
+                    "Practise this text"
+                </button>
+                <label class="check inline">
+                    <input type="checkbox" prop:checked=move || save.get() on:change=move |ev| save.set(event_target_checked(&ev))/>
+                    <span>"Save to library"</span>
+                </label>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn Welcome() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    view! {
+        <div class="card welcome">
+            <h2>"Type something worth remembering."</h2>
+            <p class="muted">
+                "Pick a category and let Claude or Gemini write a passage, or start with a free drill. "
+                "Every keystroke is analysed: the coach finds the keys, letter pairs and words that slow you down "
+                "and builds your next practice around them."
+            </p>
+            <div class="row">
+                <button class="btn" on:click=move |_| state.start_drill(DrillKind::CommonWords)>"Start a warm-up drill"</button>
+                <button class="btn ghost" on:click=move |_| state.view.set(View::Settings)>"Settings"</button>
+            </div>
+        </div>
+    }
+}
+
+// ---------------------------------------------------------------- typing area
+
+const CUR: u8 = 8;
+
+fn cell_code(s: &Session, i: usize) -> u8 {
+    let base = match s.state(i) {
+        CharState::Pending => 0,
+        CharState::Correct => 1,
+        CharState::Corrected => 2,
+        CharState::Wrong => 3,
+    };
+    base | if s.cursor() == i { CUR } else { 0 }
+}
+
+fn cell_class(code: u8, space: bool) -> String {
+    let mut c = String::from("ch");
+    c.push_str(match code & 7 {
+        1 => " ok",
+        2 => " fixed",
+        3 => " bad",
+        _ => "",
+    });
+    if code & CUR != 0 {
+        c.push_str(" cur");
+    }
+    if space {
+        c.push_str(" sp");
+    }
+    c
+}
+
+/// Each word together with the space that follows it.
+fn word_groups(chars: &[char]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for i in 0..chars.len() {
+        if chars[i] == ' ' || i + 1 == chars.len() {
+            out.push((start, i + 1));
+            start = i + 1;
+        }
+    }
+    out
+}
+
+fn keep_caret_visible(container: NodeRef<html::Div>, cursor: usize) {
+    let Some(box_el) = container.get_untracked() else {
+        return;
+    };
+    let Some(el) = document()
+        .get_element_by_id(&format!("c{cursor}"))
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+    else {
+        return;
+    };
+    let line = el.offset_height().max(1);
+    let target = (el.offset_top() - line).max(0);
+    if (box_el.scroll_top() - target).abs() >= line / 2 {
+        box_el.set_scroll_top(target);
+    }
+}
+
+#[component]
+fn TypingArea(text: PracticeText) -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let mode = state.settings.with_untracked(|s| s.error_mode);
+    let chars: Vec<char> = text.text.chars().collect();
+    let session = StoredValue::new(Session::new(&text.text, mode));
+    let cells: Vec<RwSignal<u8>> = (0..chars.len())
+        .map(|i| RwSignal::new(if i == 0 { CUR } else { 0 }))
+        .collect();
+    let cells_sv = StoredValue::new(cells.clone());
+    let text_sv = StoredValue::new(text.clone());
+    let finished = StoredValue::new(false);
+    let started = RwSignal::new(false);
+    let tick = RwSignal::new(0.0f64);
+    let container = NodeRef::<html::Div>::new();
+
+    let finish = move || {
+        finished.set_value(true);
+        let analysis = session.with_value(analyze);
+        let t = text_sv.get_value();
+        let ts = now_ms();
+        let (prev_best, has_history) = state
+            .profile
+            .with_untracked(|p| (p.best_wpm(), !p.history.is_empty()));
+        let summary = SessionSummary {
+            ts,
+            wpm: analysis.wpm,
+            raw_wpm: analysis.raw_wpm,
+            accuracy: analysis.accuracy,
+            consistency: analysis.consistency,
+            duration_ms: analysis.duration_ms,
+            chars: analysis.chars,
+            errors: analysis.errors,
+            kind: t.kind.label().to_string(),
+            title: t.title.clone(),
+        };
+        // Update the screen at once; the server applies the same calculation.
+        state
+            .profile
+            .update(|p| p.record(&analysis, summary.clone()));
+        let saved_id = match &t.kind {
+            TextKind::Saved { id } => Some(id.clone()),
+            _ => state
+                .library
+                .with_untracked(|l| l.find_by_text(&t.text).map(|p| p.id.clone())),
+        };
+        if let Some(id) = &saved_id {
+            state
+                .library
+                .update(|l| l.record_practice(id, analysis.wpm, analysis.accuracy, ts));
+        }
+        state.record_session(RecordSession {
+            analysis: analysis.clone(),
+            summary,
+            passage_id: saved_id,
+        });
+        let new_best = has_history && analysis.wpm > prev_best && analysis.accuracy >= 90.0;
+        state.result.set(Some(SessionResult {
+            text: t,
+            analysis,
+            new_best,
+        }));
+    };
+
+    let apply = move |u: KeyUpdate, now: f64| {
+        let cursor = session.with_value(|s| {
+            cells_sv.with_value(|cs| {
+                for &i in &u.changed {
+                    if let Some(sig) = cs.get(i) {
+                        sig.set(cell_code(s, i));
+                    }
+                }
+            });
+            s.cursor()
+        });
+        if !started.get_untracked() {
+            started.set(true);
+        }
+        tick.set(now);
+        keep_caret_visible(container, cursor);
+        if u.finished {
+            finish();
+        }
+    };
+
+    let handle = window_event_listener(ev::keydown, move |ev| {
+        if state.view.get_untracked() != View::Practice
+            || finished.get_value()
+            || is_form_field(&ev)
+            || ev.is_composing()
+        {
+            return;
+        }
+        let key = ev.key();
+        let now = perf_now();
+        let mut update = None;
+        if key == "Backspace" {
+            ev.prevent_default();
+            let whole_word = ev.ctrl_key() || ev.alt_key() || ev.meta_key();
+            session.update_value(|s| update = Some(s.backspace(whole_word, now)));
+        } else if ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
+            return; // leave browser shortcuts alone
+        } else if key.chars().count() == 1 {
+            ev.prevent_default();
+            blur_active_element();
+            let c = key.chars().next().unwrap_or(' ');
+            session.update_value(|s| update = Some(s.type_char(c, now)));
+        }
+        if let Some(u) = update {
+            if !u.changed.is_empty() || u.finished {
+                apply(u, now);
+            }
+        }
+    });
+    on_cleanup(move || handle.remove());
+
+    if let Ok(h) = set_interval_with_handle(
+        move || {
+            if started.try_get_untracked() == Some(true) && finished.try_get_value() == Some(false)
+            {
+                tick.set(perf_now());
+            }
+        },
+        Duration::from_millis(250),
+    ) {
+        on_cleanup(move || h.clear());
+    }
+    request_animation_frame(blur_active_element);
+
+    let live = Memo::new(move |_| {
+        tick.track();
+        session.with_value(|s| s.live(perf_now()))
+    });
+    let show_wpm = move || state.settings.with(|s| s.show_live_wpm);
+
+    let passage = word_groups(&chars)
+        .into_iter()
+        .map(|(a, b)| {
+            let spans = (a..b)
+                .map(|i| {
+                    let sig = cells[i];
+                    let ch = chars[i];
+                    let space = ch == ' ';
+                    view! {
+                        <span id=format!("c{i}") class=move || cell_class(sig.get(), space)>
+                            {ch.to_string()}
+                        </span>
+                    }
+                })
+                .collect_view();
+            view! { <span class="word">{spans}</span> }
+        })
+        .collect_view();
+
+    let kind_badge = match &text.kind {
+        TextKind::Ai { category } => category_label(category),
+        TextKind::Drill(_) => "Drill".into(),
+        TextKind::Saved { .. } => "Saved".into(),
+        TextKind::Custom => "Your text".into(),
+    };
+    let t_for_save = text.clone();
+    let text_for_check = text.text.clone();
+    let is_saved = move || state.saved_id_for(&text_for_check).is_some();
+    let is_saved_label = is_saved.clone();
+    let focus = text.focus.clone();
+    let mode_hint = match mode {
+        typing_core::engine::ErrorMode::StopOnError => "Mistakes must be fixed before moving on",
+        typing_core::engine::ErrorMode::Free => {
+            "Backspace fixes mistakes · Ctrl+Backspace deletes a word"
+        }
+    };
+
+    view! {
+        <div class="card typing">
+            <div class="typing-head">
+                <div class="typing-title">
+                    <span class="badge">{kind_badge}</span>
+                    <h2>{text.title.clone()}</h2>
+                </div>
+                <button
+                    class=move || if is_saved() { "btn small saved" } else { "btn small" }
+                    on:click=move |_| { state.save_text(&t_for_save); }
+                >
+                    {move || if is_saved_label() { "★ Saved" } else { "☆ Save" }}
+                </button>
+            </div>
+            {(!focus.is_empty()).then(|| view! { <p class="focus-line">{focus}</p> })}
+            <div class="live">
+                <Show when=show_wpm>
+                    <div class="live-stat"><span class="live-value">{move || format!("{:.0}", live.get().wpm)}</span><span class="live-label">"wpm"</span></div>
+                </Show>
+                <div class="live-stat"><span class="live-value">{move || format!("{:.0}%", live.get().accuracy)}</span><span class="live-label">"accuracy"</span></div>
+                <div class="live-stat"><span class="live-value">{move || fmt_duration(live.get().elapsed_ms)}</span><span class="live-label">"time"</span></div>
+                <div class="live-stat"><span class="live-value">{move || live.get().errors}</span><span class="live-label">"mistakes"</span></div>
+            </div>
+            <div class="passage" node_ref=container>{passage}</div>
+            <div class="progress"><div class="progress-fill" style:width=move || format!("{:.1}%", live.get().progress * 100.0)></div></div>
+            <div class="typing-foot muted small">
+                {move || if started.get() { mode_hint.to_string() } else { "Start typing - the timer starts with your first key.".to_string() }}
+                <span class="kbd-hint">"Esc restarts"</span>
+            </div>
+        </div>
+    }
+}
+
+// ---------------------------------------------------------------- results
+
+#[component]
+fn ResultsPanel(result: SessionResult) -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let a = result.analysis.clone();
+    let t = result.text.clone();
+
+    let points: Vec<(f64, f64)> = a.series.iter().map(|p| (p.t, p.wpm)).collect();
+    let error_marks: Vec<f64> = a
+        .series
+        .iter()
+        .filter(|p| p.errors > 0)
+        .map(|p| p.t)
+        .collect();
+
+    let trouble = a.error_keys();
+    let confusions = a.confusion_list();
+    let trouble_view = if trouble.is_empty() {
+        view! { <p class="muted">"No mistakes. Clean run!"</p> }.into_any()
+    } else {
+        let keys = trouble
+            .iter()
+            .take(10)
+            .map(|(c, errors, attempts)| {
+                view! {
+                    <span class="key-chip" title=format!("{errors} of {attempts} first attempts wrong")>
+                        <kbd>{key_label(*c)}</kbd>
+                        <span class="muted">{format!("×{errors}")}</span>
+                    </span>
+                }
+            })
+            .collect_view();
+        let conf = confusions
+            .iter()
+            .take(6)
+            .map(|(e, typed, n)| {
+                view! {
+                    <span class="conf">
+                        "typed " <kbd>{key_label(*typed)}</kbd> " for " <kbd>{key_label(*e)}</kbd>
+                        <span class="muted">{format!(" ×{n}")}</span>
+                    </span>
+                }
+            })
+            .collect_view();
+        view! {
+            <div class="key-chips">{keys}</div>
+            <div class="conf-list">{conf}</div>
+        }
+        .into_any()
+    };
+
+    let mut words: Vec<(String, bool)> = a.missed_words.iter().map(|w| (w.clone(), true)).collect();
+    words.extend(a.slow_words.iter().map(|w| (w.clone(), false)));
+    let has_words = !words.is_empty();
+    let word_chips = words
+        .into_iter()
+        .map(|(w, missed)| {
+            let w2 = w.clone();
+            let w3 = w.clone();
+            let in_bank = move || state.library.with(|l| l.has_word(&w3));
+            let in_bank_label = in_bank.clone();
+            view! {
+                <span class=if missed { "word-chip missed" } else { "word-chip slow" }>
+                    {w.clone()}
+                    <button
+                        class="chip-add"
+                        title="Add to word bank"
+                        disabled=in_bank
+                        on:click=move |_| state.add_word(&w2)
+                    >
+                        {move || if in_bank_label() { "✓" } else { "+" }}
+                    </button>
+                </span>
+            }
+        })
+        .collect_view();
+
+    let next_label = match &t.kind {
+        TextKind::Ai { .. } => "Next passage ✨",
+        TextKind::Drill(_) => "New drill",
+        TextKind::Saved { .. } => "Next saved passage",
+        TextKind::Custom => "Type it again",
+    };
+    let is_ai = matches!(t.kind, TextKind::Ai { .. });
+    let text_for_check = t.text.clone();
+    let is_saved = move || state.saved_id_for(&text_for_check).is_some();
+    let is_saved_label = is_saved.clone();
+    let t_save = t.clone();
+    let has_inspiration = !t.takeaway.is_empty();
+    let source_line = if t.source.is_empty() || t.source == "Original" {
+        String::new()
+    } else {
+        format!("— {}", t.source)
+    };
+
+    view! {
+        <div class="results">
+            <div class="card results-hero">
+                <div class="hero">
+                    <span class="hero-value">{format!("{:.0}", a.wpm)}</span>
+                    <span class="hero-label">"words per minute"</span>
+                    {result.new_best.then(|| view! { <span class="badge best">"New personal best"</span> })}
+                </div>
+                <div class="stat-row">
+                    <div class="stat"><span class="stat-value">{format!("{:.1}%", a.accuracy)}</span><span class="stat-label">"Accuracy"</span></div>
+                    <div class="stat"><span class="stat-value">{format!("{:.0}", a.raw_wpm)}</span><span class="stat-label">"Raw wpm"</span></div>
+                    <div class="stat"><span class="stat-value">{format!("{:.0}%", a.consistency)}</span><span class="stat-label">"Consistency"</span></div>
+                    <div class="stat"><span class="stat-value">{fmt_duration(a.duration_ms)}</span><span class="stat-label">"Time"</span></div>
+                    <div class="stat"><span class="stat-value">{a.errors}</span><span class="stat-label">"Mistakes"</span></div>
+                    <div class="stat"><span class="stat-value">{a.chars}</span><span class="stat-label">"Characters"</span></div>
+                </div>
+            </div>
+
+            <div class="results-actions">
+                <button class="btn primary" disabled=move || is_ai && state.generating.get() on:click=move |_| state.next_text()>
+                    {move || if is_ai && state.generating.get() { "Writing…" } else { next_label }}
+                </button>
+                <button class="btn" on:click=move |_| state.restart()>"Retry (Esc)"</button>
+                <button class="btn" on:click=move |_| state.start_drill(DrillKind::Mistakes)>"Practise my mistakes"</button>
+                <button class=move || if is_saved() { "btn saved" } else { "btn" } on:click=move |_| { state.save_text(&t_save); }>
+                    {move || if is_saved_label() { "★ Saved" } else { "☆ Save passage" }}
+                </button>
+            </div>
+            {move || state.gen_error.get().map(|e| view! { <div class="callout error">{e}</div> })}
+
+            {has_inspiration.then(|| view! {
+                <div class="card inspiration">
+                    <span class="eyebrow">"Takeaway"</span>
+                    <blockquote>{t.takeaway.clone()}</blockquote>
+                    <p class="muted">{t.title.clone()} " " {source_line.clone()}</p>
+                </div>
+            })}
+
+            <div class="grid-2">
+                <div class="card">
+                    <h3>"Speed over time"</h3>
+                    <p class="muted small">"Net words per minute from the start; ticks mark seconds with mistakes."</p>
+                    <LineChart points=points markers=error_marks x_kind=XKind::Seconds y_unit="wpm" height=170.0 label="Speed over time"/>
+                </div>
+                <div class="card">
+                    <h3>"Trouble spots"</h3>
+                    {trouble_view}
+                </div>
+            </div>
+
+            {has_words.then(|| view! {
+                <div class="card">
+                    <h3>"Words to work on"</h3>
+                    <p class="muted small">"✗ words you mistyped · ◷ words you typed correctly but slowly. Press + to keep one in your word bank."</p>
+                    <div class="word-chips">{word_chips}</div>
+                </div>
+            })}
+        </div>
+    }
+}

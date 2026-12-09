@@ -1,0 +1,9 @@
+/target
+/dist
+# The SQLite database (your statistics, library and password hash).
+/data
+*.db
+*.db-wal
+*.db-shm
+# Holds ANTHROPIC_API_KEY.
+.env

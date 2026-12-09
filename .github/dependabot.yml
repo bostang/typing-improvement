@@ -1,0 +1,36 @@
+# Dependabot opens a weekly pull request for each group below; CI and the
+# security checks run on it like on any other pull request. A new release
+# must be at least 7 days old before it is proposed (`cooldown`), which keeps
+# a freshly published, possibly compromised version out of the project.
+#
+# Security fixes are separate: turn on "Dependabot security updates" in the
+# repository settings and they arrive as soon as an advisory is published.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      # Compatible updates in one pull request; breaking ones come one by one.
+      rust-dependencies:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps
+
+  # Bumps the commit SHAs (and the version comments) that the workflows pin.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

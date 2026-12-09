@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "typing-coach",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-lc", ". \"$HOME/.cargo/env\" && trunk build && cargo run -p typing-server -- serve"],
+      "port": 8080
+    }
+  ]
+}
