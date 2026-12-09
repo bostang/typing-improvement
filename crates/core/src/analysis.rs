@@ -78,6 +78,14 @@ impl SessionAnalysis {
         v
     }
 
+    /// Keep only the words `keep` accepts (see [`crate::text::TextStyle::keeps_word`]),
+    /// so code tokens or bare numbers never become problem words.
+    pub fn retain_words(&mut self, keep: impl Fn(&str) -> bool) {
+        self.words.retain(|w| keep(w));
+        self.missed_words.retain(|w| keep(w));
+        self.slow_words.retain(|w| keep(w));
+    }
+
     /// Confusions as `(expected, typed, count)`, most frequent first.
     pub fn confusion_list(&self) -> Vec<(char, char, u32)> {
         let mut v: Vec<(char, char, u32)> = self
@@ -131,7 +139,8 @@ pub fn analyze(s: &Session) -> SessionAnalysis {
             (keystrokes - errors) as f64 * 100.0 / keystrokes as f64
         },
         duration_ms,
-        chars: target.len() as u32,
+        // Indentation filled in after Enter isn't typed, so it isn't counted.
+        chars: s.typeable_len() as u32,
         keystrokes,
         errors,
         uncorrected,
@@ -343,6 +352,23 @@ mod tests {
         assert!((a.wpm - 20.0).abs() < 1e-6, "{}", a.wpm);
         assert!(!a.series.is_empty());
         assert!((a.series.last().unwrap().t - 6.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn multi_line_text_counts_only_typed_characters() {
+        let text = "if a:\n    go now\nend";
+        let presses: Vec<(char, f64)> = "if a:\ngo now\nend"
+            .chars()
+            .enumerate()
+            .map(|(i, c)| (c, i as f64 * 200.0))
+            .collect();
+        let mut a = run(text, &presses, ErrorMode::StopOnError);
+        assert_eq!(a.chars, 16);
+        assert_eq!(a.keystrokes, 16);
+        assert_eq!(a.keys["\n"].attempts, 2);
+        assert_eq!(a.words, vec!["if", "a", "go", "now", "end"]);
+        a.retain_words(|w| w.len() > 2);
+        assert_eq!(a.words, vec!["now", "end"]);
     }
 
     #[test]

@@ -490,6 +490,12 @@ h4 {
   color: var(--accent-ink);
 }
 
+.tab-sep {
+  width: 1px;
+  margin: 6px 4px;
+  background: var(--hairline-2);
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -830,6 +836,19 @@ h4 {
   cursor: default;
 }
 
+/* Texts with line breaks: more lines in view. */
+.passage.multiline {
+  max-height: calc(1.8em * 7);
+}
+
+/* Code and formulas: smaller, so whole lines fit, with more of them in view. */
+.passage.code {
+  max-height: calc(1.65em * 12);
+  font-size: 17px;
+  line-height: 1.65;
+  letter-spacing: 0;
+}
+
 .word {
   display: inline-block;
   white-space: pre;
@@ -859,6 +878,23 @@ h4 {
   background: var(--bad-soft);
   text-decoration: underline wavy var(--bad) 1px;
   text-underline-offset: 6px;
+}
+
+/* A line break to type with Enter. */
+.ch.nl {
+  padding: 0 0.12em;
+  color: var(--ink-3);
+  opacity: 0.6;
+}
+
+.ch.nl.ok,
+.ch.nl.fixed {
+  opacity: 0.35;
+}
+
+.ch.nl.cur,
+.ch.nl.bad {
+  opacity: 1;
 }
 
 .ch.cur::before {
@@ -902,6 +938,20 @@ h4 {
 
 .kbd-hint {
   color: var(--ink-3);
+}
+
+.foot-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.paste-own {
+  margin-top: 2px;
+}
+
+.paste-own[open] summary {
+  margin-bottom: 10px;
 }
 
 /* results */
@@ -1735,6 +1785,9 @@ h4 {
   }
   .passage {
     font-size: 18px;
+  }
+  .passage.code {
+    font-size: 14px;
   }
   .hero-value {
     font-size: 52px;

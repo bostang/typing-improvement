@@ -116,14 +116,18 @@ pub static ROW_BOTTOM: [KeyDef; 10] = [
     k('/', '?', RightPinky),
 ];
 pub static SPACE: KeyDef = k(' ', ' ', Thumb);
+/// Enter, typed as `'\n'` in texts with line breaks.
+pub static ENTER: KeyDef = k('\n', '\n', RightPinky);
 
 /// The four character rows, top to bottom (space bar is [`SPACE`]).
 pub static ROWS: [&[KeyDef]; 4] = [&ROW_NUMBERS, &ROW_TOP, &ROW_HOME, &ROW_BOTTOM];
 
 /// Find the physical key for a character and whether Shift is needed.
 pub fn lookup(c: char) -> Option<(&'static KeyDef, bool)> {
-    if c == ' ' {
-        return Some((&SPACE, false));
+    match c {
+        ' ' => return Some((&SPACE, false)),
+        '\n' => return Some((&ENTER, false)),
+        _ => {}
     }
     for row in ROWS.iter() {
         for kd in row.iter() {
@@ -151,10 +155,12 @@ pub fn finger(c: char) -> Option<Finger> {
     lookup(c).map(|(kd, _)| kd.finger)
 }
 
-/// Human label for a key: `' ' -> "space"`.
+/// Human label for a key: `' ' -> "space"`, `'\n' -> "Enter"`.
 pub fn key_label(c: char) -> String {
     match c {
         ' ' => "space".to_string(),
+        '\n' => "Enter".to_string(),
+        '\t' => "Tab".to_string(),
         c => c.to_string(),
     }
 }
@@ -173,5 +179,13 @@ mod tests {
         assert_eq!(finger('t'), Some(Finger::LeftIndex));
         assert_eq!(finger(' '), Some(Finger::Thumb));
         assert_eq!(base_key('\u{e9}'), None);
+    }
+
+    #[test]
+    fn enter_is_a_key_of_its_own() {
+        assert_eq!(base_key('\n'), Some('\n'));
+        assert_eq!(finger('\n'), Some(Finger::RightPinky));
+        assert!(!needs_shift('\n'));
+        assert_eq!(key_label('\n'), "Enter");
     }
 }

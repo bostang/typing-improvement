@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 
 use leptos::html;
 use leptos::prelude::*;
-use typing_core::keyboard::{self, KeyDef, ROW_BOTTOM, ROW_HOME, ROW_NUMBERS, ROW_TOP, SPACE};
+use typing_core::keyboard::{
+    self, KeyDef, ENTER, ROW_BOTTOM, ROW_HOME, ROW_NUMBERS, ROW_TOP, SPACE,
+};
 
 // ---------------------------------------------------------------- line chart
 
@@ -429,6 +431,7 @@ fn heat_bin(s: &KeyStat, metric: HeatMetric, baseline_ms: f64) -> Option<usize> 
 fn key_name(c: char) -> String {
     match c {
         ' ' => "Space".into(),
+        '\n' => "Enter".into(),
         c if c.is_ascii_lowercase() => c.to_ascii_uppercase().to_string(),
         c => c.to_string(),
     }
@@ -569,7 +572,7 @@ pub fn KeyboardHeatmap(
                 <div class="kb-row">
                     {deco("Caps", 1.75)}
                     {ROW_HOME.iter().map(|k| key(k, 1.0)).collect_view()}
-                    {deco("Enter", 2.25)}
+                    {key(&ENTER, 2.25)}
                 </div>
                 <div class="kb-row">
                     {deco("Shift", 2.25)}

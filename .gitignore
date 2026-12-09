@@ -7,3 +7,4 @@
 *.db-shm
 # Holds ANTHROPIC_API_KEY.
 .env
+TO-DO.md

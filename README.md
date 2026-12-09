@@ -5,6 +5,7 @@ A typing trainer written in Rust. The app runs in the browser as WebAssembly, an
 - **Analyses every keystroke.** It tracks speed, accuracy and consistency, plus per-key and per-letter-pair mistakes and hesitation, the keys you hit by mistake (for example `r` when you meant `e`), and the words you miss or slow down on.
 - **Trains your weak spots.** Free drills are built from your weakest keys, letter pairs and problem words, and a "Practise my mistakes" drill appears after every run.
 - **Gives you something worth reading.** Claude or Gemini (your choice) writes short passages in 15 categories (self-improvement, book insights, stoicism, history, science and more) or on your own topic. Each passage ends with a one-line takeaway, and it can weave your weak keys and word-bank words into the text.
+- **Practises more than prose.** Excel formulas typed one per line, code snippets in Java, C++, Python, Rust and HTML/XML (indentation filled in after Enter, like an editor), numbers in sentences, digit groups and data-entry records, and multi-line documents where you press Enter at every line break.
 - **Lets you keep what you like.** Save passages and individual words to a library to practise later.
 - **Shows your progress.** The Insights page has speed and accuracy over time, a keyboard heatmap, mistakes per finger and per character type, and recent sessions.
 
@@ -215,6 +216,10 @@ crates/core/     pure Rust shared by the browser and the server, unit-tested nat
   analysis.rs     per-session statistics
   profile.rs      long-term weighted skill profile and weakness ranking
   drills.rs       offline drill generator
+  excel.rs        Excel formula practice (random cells, ranges and criteria)
+  code.rs         code snippets in Java, C++, Python, Rust and HTML/XML
+  numbers.rs      number practice: sentences, digit groups, data-entry records
+  paragraphs.rs   multi-line documents and the line-break drill
   prompt.rs       shared instructions, Claude request (cache-friendly layout) and response parsing
   gemini.rs       Gemini request (with the extra examples for caching) and response parsing
   pricing.rs      providers, model prices, token cost and cache savings

@@ -6,12 +6,17 @@ use leptos::prelude::*;
 use leptos::{ev, html};
 use typing_core::analysis::analyze;
 use typing_core::api::RecordSession;
+use typing_core::code::{self, Language};
 use typing_core::engine::{CharState, Session, Update as KeyUpdate};
+use typing_core::excel::ExcelLevel;
 use typing_core::keyboard::key_label;
+use typing_core::numbers::NumberStyle;
+use typing_core::paragraphs::{documents, ParagraphStyle};
 use typing_core::pricing::{model_info, Provider};
 use typing_core::profile::SessionSummary;
 use typing_core::prompt::CATEGORIES;
 use typing_core::settings::{Difficulty, Length};
+use typing_core::text::TextStyle;
 use wasm_bindgen::JsCast;
 
 use crate::charts::{LineChart, XKind};
@@ -99,12 +104,21 @@ fn SourcePanel() -> impl IntoView {
                 {tab(SourceTab::Drills, fixed("🎯 Smart drills"))}
                 {tab(SourceTab::Saved, fixed("📚 Saved"))}
                 {tab(SourceTab::Custom, fixed("✏️ Your text"))}
+                <span class="tab-sep" aria-hidden="true"></span>
+                {tab(SourceTab::Excel, fixed("📊 Excel"))}
+                {tab(SourceTab::Code, fixed("💻 Code"))}
+                {tab(SourceTab::Numbers, fixed("🔢 Numbers"))}
+                {tab(SourceTab::Paragraphs, fixed("📄 Paragraphs"))}
             </div>
             {move || match state.source_tab.get() {
                 SourceTab::Ai => view! { <AiSource/> }.into_any(),
                 SourceTab::Drills => view! { <DrillSource/> }.into_any(),
                 SourceTab::Saved => view! { <SavedSource/> }.into_any(),
                 SourceTab::Custom => view! { <CustomSource/> }.into_any(),
+                SourceTab::Excel => view! { <ExcelSource/> }.into_any(),
+                SourceTab::Code => view! { <CodeSource/> }.into_any(),
+                SourceTab::Numbers => view! { <NumbersSource/> }.into_any(),
+                SourceTab::Paragraphs => view! { <ParagraphSource/> }.into_any(),
             }}
         </div>
     }
@@ -309,23 +323,221 @@ fn DrillSource() -> impl IntoView {
                 {card(DrillKind::WordBank, "Word bank", bank_desc)}
                 {card(DrillKind::CommonWords, "Common words", common_desc)}
             </div>
-            <label class="inline-field">
-                "Words per drill"
-                <input
-                    class="input narrow"
-                    type="number"
-                    min="10"
-                    max="200"
-                    step="5"
-                    prop:value=move || state.settings.with(|s| s.drill_words.to_string())
-                    on:change=move |ev| {
-                        if let Ok(n) = event_target_value(&ev).parse::<usize>() {
-                            state.settings.update(|s| s.drill_words = n.clamp(10, 200));
-                        }
-                    }
-                />
-            </label>
+            <DrillLength label="Words per drill"/>
             <p class="muted small">"Drills are generated on your device - free and instant."</p>
+        </div>
+    }
+}
+
+/// The "words per drill" setting, which also sets the length of number and
+/// line-break practice.
+#[component]
+fn DrillLength(label: &'static str) -> impl IntoView {
+    let state = expect_context::<AppState>();
+    view! {
+        <label class="inline-field">
+            {label}
+            <input
+                class="input narrow"
+                type="number"
+                min="10"
+                max="200"
+                step="5"
+                prop:value=move || state.settings.with(|s| s.drill_words.to_string())
+                on:change=move |ev| {
+                    if let Ok(n) = event_target_value(&ev).parse::<usize>() {
+                        state.settings.update(|s| s.drill_words = n.clamp(10, 200));
+                    }
+                }
+            />
+        </label>
+    }
+}
+
+#[component]
+fn ExcelSource() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let settings = state.settings;
+    let levels = ExcelLevel::ALL
+        .iter()
+        .map(|&l| {
+            view! {
+                <button
+                    class=move || if settings.with(|s| s.excel_level == l) { "seg active" } else { "seg" }
+                    on:click=move |_| settings.update(|s| s.excel_level = l)
+                >
+                    {l.label()}
+                </button>
+            }
+        })
+        .collect_view();
+    view! {
+        <div class="source-body">
+            <p class="muted">
+                "Type real spreadsheet formulas - cell references, ranges, quotes and brackets - "
+                "and press Enter after each one, as you would to confirm a cell."
+            </p>
+            <div class="row wrap">
+                <div class="segmented" aria-label="Level">{levels}</div>
+            </div>
+            <p class="muted small">
+                {move || settings.with(|s| format!(
+                    "{} {} formulas per set, new ones every time.",
+                    s.excel_level.blurb(),
+                    s.excel_level.formulas()
+                ))}
+            </p>
+            <div class="row">
+                <button class="btn primary" on:click=move |_| state.start_excel()>"Start formulas"</button>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn CodeSource() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let settings = state.settings;
+    let pasted = RwSignal::new(String::new());
+    let save = RwSignal::new(false);
+    let langs = Language::ALL
+        .iter()
+        .map(|&lang| {
+            view! {
+                <button
+                    class=move || if settings.with(|s| s.code_language == lang) { "chip active" } else { "chip" }
+                    on:click=move |_| settings.update(|s| s.code_language = lang)
+                >
+                    {lang.label()}
+                </button>
+            }
+        })
+        .collect_view();
+    let topics = move || {
+        settings.with(|s| {
+            let list = code::snippets(s.code_language);
+            let names: Vec<&str> = list.iter().map(|x| x.title).collect();
+            format!("{} snippets: {}.", list.len(), names.join(", "))
+        })
+    };
+    view! {
+        <div class="source-body">
+            <div class="chips" role="group" aria-label="Language">{langs}</div>
+            <p class="muted small">{topics}</p>
+            <div class="row">
+                <button class="btn primary" on:click=move |_| state.start_code()>"Start a snippet"</button>
+            </div>
+            <p class="muted small">
+                "Press Enter at the end of each line (shown as ↵). Indentation is filled in for you, as in an editor."
+            </p>
+            <details class="advanced paste-own">
+                <summary>"Paste your own code"</summary>
+                <div class="source-body">
+                    <textarea
+                        class="input textarea mono"
+                        rows="6"
+                        spellcheck="false"
+                        placeholder="Paste a function, a config file, a query…"
+                        prop:value=move || pasted.get()
+                        on:input=move |ev| pasted.set(event_target_value(&ev))
+                    ></textarea>
+                    <div class="row">
+                        <button
+                            class="btn"
+                            on:click=move |_| {
+                                if state.practice_code(&pasted.get_untracked(), save.get_untracked()) {
+                                    pasted.set(String::new());
+                                }
+                            }
+                        >
+                            "Practise this code"
+                        </button>
+                        <label class="check inline">
+                            <input type="checkbox" prop:checked=move || save.get() on:change=move |ev| save.set(event_target_checked(&ev))/>
+                            <span>"Save to library"</span>
+                        </label>
+                    </div>
+                </div>
+            </details>
+        </div>
+    }
+}
+
+#[component]
+fn NumbersSource() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let settings = state.settings;
+    let styles = NumberStyle::ALL
+        .iter()
+        .map(|&n| {
+            view! {
+                <button
+                    class=move || if settings.with(|s| s.number_style == n) { "seg active" } else { "seg" }
+                    on:click=move |_| settings.update(|s| s.number_style = n)
+                >
+                    {n.label()}
+                </button>
+            }
+        })
+        .collect_view();
+    view! {
+        <div class="source-body">
+            <div class="row wrap">
+                <div class="segmented" aria-label="Kind of number practice">{styles}</div>
+            </div>
+            <p class="muted small">{move || settings.with(|s| s.number_style.blurb())}</p>
+            <div class="row wrap">
+                <button class="btn primary" on:click=move |_| state.start_numbers()>"Start numbers"</button>
+                <DrillLength label="Length in words"/>
+            </div>
+            <p class="muted small">"The numpad works too. Number practice is generated on your device - free and instant."</p>
+        </div>
+    }
+}
+
+#[component]
+fn ParagraphSource() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let settings = state.settings;
+    let styles = ParagraphStyle::ALL
+        .iter()
+        .map(|&p| {
+            view! {
+                <button
+                    class=move || if settings.with(|s| s.paragraph_style == p) { "seg active" } else { "seg" }
+                    on:click=move |_| settings.update(|s| s.paragraph_style = p)
+                >
+                    {p.label()}
+                </button>
+            }
+        })
+        .collect_view();
+    let blurb = move || {
+        settings.with(|s| match s.paragraph_style {
+            ParagraphStyle::Documents => format!(
+                "{} {} documents to type.",
+                s.paragraph_style.blurb(),
+                documents().len()
+            ),
+            ParagraphStyle::Lines => s.paragraph_style.blurb().to_string(),
+        })
+    };
+    view! {
+        <div class="source-body">
+            <div class="row wrap">
+                <div class="segmented" aria-label="Kind of text">{styles}</div>
+            </div>
+            <p class="muted small">{blurb}</p>
+            <div class="row wrap">
+                <button class="btn primary" on:click=move |_| state.start_paragraphs()>"Start typing"</button>
+                <Show when=move || settings.with(|s| s.paragraph_style == ParagraphStyle::Lines)>
+                    <DrillLength label="Length in words"/>
+                </Show>
+            </div>
+            <p class="muted small">
+                "Press Enter wherever you see ↵ - twice between paragraphs. "
+                "To use your own text, paste it in ✏️ Your text and tick Keep line breaks."
+            </p>
         </div>
     }
 }
@@ -383,6 +595,7 @@ fn CustomSource() -> impl IntoView {
     let state = expect_context::<AppState>();
     let text = RwSignal::new(String::new());
     let save = RwSignal::new(true);
+    let keep_lines = RwSignal::new(false);
     view! {
         <div class="source-body">
             <textarea
@@ -392,11 +605,12 @@ fn CustomSource() -> impl IntoView {
                 prop:value=move || text.get()
                 on:input=move |ev| text.set(event_target_value(&ev))
             ></textarea>
-            <div class="row">
+            <div class="row wrap">
                 <button
                     class="btn primary"
                     on:click=move |_| {
-                        if state.practice_custom(&text.get_untracked(), save.get_untracked()) {
+                        let raw = text.get_untracked();
+                        if state.practice_custom(&raw, save.get_untracked(), keep_lines.get_untracked()) {
                             text.set(String::new());
                         }
                     }
@@ -406,6 +620,10 @@ fn CustomSource() -> impl IntoView {
                 <label class="check inline">
                     <input type="checkbox" prop:checked=move || save.get() on:change=move |ev| save.set(event_target_checked(&ev))/>
                     <span>"Save to library"</span>
+                </label>
+                <label class="check inline" title="Type each line break with Enter">
+                    <input type="checkbox" prop:checked=move || keep_lines.get() on:change=move |ev| keep_lines.set(event_target_checked(&ev))/>
+                    <span>"Keep line breaks (press Enter)"</span>
                 </label>
             </div>
         </div>
@@ -419,7 +637,8 @@ fn Welcome() -> impl IntoView {
         <div class="card welcome">
             <h2>"Type something worth remembering."</h2>
             <p class="muted">
-                "Pick a category and let Claude or Gemini write a passage, or start with a free drill. "
+                "Pick a category and let Claude or Gemini write a passage, start a free drill, or practise "
+                "Excel formulas, code, numbers and multi-line text with Enter. "
                 "Every keystroke is analysed: the coach finds the keys, letter pairs and words that slow you down "
                 "and builds your next practice around them."
             </p>
@@ -445,7 +664,8 @@ fn cell_code(s: &Session, i: usize) -> u8 {
     base | if s.cursor() == i { CUR } else { 0 }
 }
 
-fn cell_class(code: u8, space: bool) -> String {
+/// `extra` adds " sp" for spaces or " nl" for line breaks.
+fn cell_class(code: u8, extra: &'static str) -> String {
     let mut c = String::from("ch");
     c.push_str(match code & 7 {
         1 => " ok",
@@ -456,18 +676,16 @@ fn cell_class(code: u8, space: bool) -> String {
     if code & CUR != 0 {
         c.push_str(" cur");
     }
-    if space {
-        c.push_str(" sp");
-    }
+    c.push_str(extra);
     c
 }
 
-/// Each word together with the space that follows it.
+/// Each word together with the space or line break that follows it.
 fn word_groups(chars: &[char]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start = 0;
     for i in 0..chars.len() {
-        if chars[i] == ' ' || i + 1 == chars.len() {
+        if chars[i] == ' ' || chars[i] == '\n' || i + 1 == chars.len() {
             out.push((start, i + 1));
             start = i + 1;
         }
@@ -475,7 +693,9 @@ fn word_groups(chars: &[char]) -> Vec<(usize, usize)> {
     out
 }
 
-fn keep_caret_visible(container: NodeRef<html::Div>, cursor: usize) {
+/// Scroll the text so the caret's line stays in view, with about `context` lines
+/// of what you've typed above it.
+fn keep_caret_visible(container: NodeRef<html::Div>, cursor: usize, context: i32) {
     let Some(box_el) = container.get_untracked() else {
         return;
     };
@@ -486,7 +706,7 @@ fn keep_caret_visible(container: NodeRef<html::Div>, cursor: usize) {
         return;
     };
     let line = el.offset_height().max(1);
-    let target = (el.offset_top() - line).max(0);
+    let target = (el.offset_top() - line * context).max(0);
     if (box_el.scroll_top() - target).abs() >= line / 2 {
         box_el.set_scroll_top(target);
     }
@@ -497,10 +717,21 @@ fn TypingArea(text: PracticeText) -> impl IntoView {
     let state = expect_context::<AppState>();
     let mode = state.settings.with_untracked(|s| s.error_mode);
     let chars: Vec<char> = text.text.chars().collect();
-    let session = StoredValue::new(Session::new(&text.text, mode));
+    let first = Session::new(&text.text, mode);
+    let multiline = first.is_multiline();
+    // An indented first line starts after its indentation.
     let cells: Vec<RwSignal<u8>> = (0..chars.len())
-        .map(|i| RwSignal::new(if i == 0 { CUR } else { 0 }))
+        .map(|i| RwSignal::new(cell_code(&first, i)))
         .collect();
+    let session = StoredValue::new(first);
+    let code_like = text.style.is_code_like();
+    let context = if code_like {
+        4
+    } else if multiline {
+        2
+    } else {
+        1
+    };
     let cells_sv = StoredValue::new(cells.clone());
     let text_sv = StoredValue::new(text.clone());
     let finished = StoredValue::new(false);
@@ -510,8 +741,10 @@ fn TypingArea(text: PracticeText) -> impl IntoView {
 
     let finish = move || {
         finished.set_value(true);
-        let analysis = session.with_value(analyze);
         let t = text_sv.get_value();
+        let mut analysis = session.with_value(analyze);
+        // Code tokens, formulas and bare numbers don't become problem words.
+        analysis.retain_words(|w| t.style.keeps_word(w));
         let ts = now_ms();
         let (prev_best, has_history) = state
             .profile
@@ -571,7 +804,7 @@ fn TypingArea(text: PracticeText) -> impl IntoView {
             started.set(true);
         }
         tick.set(now);
-        keep_caret_visible(container, cursor);
+        keep_caret_visible(container, cursor, context);
         if u.finished {
             finish();
         }
@@ -594,6 +827,14 @@ fn TypingArea(text: PracticeText) -> impl IntoView {
             session.update_value(|s| update = Some(s.backspace(whole_word, now)));
         } else if ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
             return; // leave browser shortcuts alone
+        } else if multiline && key == "Enter" {
+            ev.prevent_default();
+            blur_active_element();
+            session.update_value(|s| update = Some(s.type_char('\n', now)));
+        } else if multiline && key == "Tab" {
+            // Indentation is filled in after Enter; keep the focus on the text.
+            ev.prevent_default();
+            return;
         } else if key.chars().count() == 1 {
             ev.prevent_default();
             blur_active_element();
@@ -633,24 +874,43 @@ fn TypingArea(text: PracticeText) -> impl IntoView {
             let spans = (a..b)
                 .map(|i| {
                     let sig = cells[i];
-                    let ch = chars[i];
-                    let space = ch == ' ';
+                    let (shown, extra) = match chars[i] {
+                        ' ' => (" ".to_string(), " sp"),
+                        '\n' => ("↵".to_string(), " nl"),
+                        c => (c.to_string(), ""),
+                    };
                     view! {
-                        <span id=format!("c{i}") class=move || cell_class(sig.get(), space)>
-                            {ch.to_string()}
+                        <span id=format!("c{i}") class=move || cell_class(sig.get(), extra)>
+                            {shown}
                         </span>
                     }
                 })
                 .collect_view();
-            view! { <span class="word">{spans}</span> }
+            let line_end = chars[b - 1] == '\n';
+            view! {
+                <span class="word">{spans}</span>
+                {line_end.then(|| view! { <br/> })}
+            }
         })
         .collect_view();
+    let passage_class = if code_like {
+        "passage code"
+    } else if multiline {
+        "passage multiline"
+    } else {
+        "passage"
+    };
 
     let kind_badge = match &text.kind {
         TextKind::Ai { category } => category_label(category),
         TextKind::Drill(_) => "Drill".into(),
         TextKind::Saved { .. } => "Saved".into(),
+        TextKind::Custom if text.style == TextStyle::Code => "Your code".into(),
         TextKind::Custom => "Your text".into(),
+        TextKind::Excel(_) => "Excel".into(),
+        TextKind::Code(_) => "Code".into(),
+        TextKind::Numbers(_) => "Numbers".into(),
+        TextKind::Paragraphs(_) => "Paragraphs".into(),
     };
     let t_for_save = text.clone();
     let text_for_check = text.text.clone();
@@ -662,6 +922,13 @@ fn TypingArea(text: PracticeText) -> impl IntoView {
         typing_core::engine::ErrorMode::Free => {
             "Backspace fixes mistakes · Ctrl+Backspace deletes a word"
         }
+    };
+    let enter_hint = if text.style == TextStyle::Code {
+        "↵ = Enter · indentation is automatic"
+    } else if multiline {
+        "↵ = Enter"
+    } else {
+        ""
     };
 
     view! {
@@ -687,11 +954,14 @@ fn TypingArea(text: PracticeText) -> impl IntoView {
                 <div class="live-stat"><span class="live-value">{move || fmt_duration(live.get().elapsed_ms)}</span><span class="live-label">"time"</span></div>
                 <div class="live-stat"><span class="live-value">{move || live.get().errors}</span><span class="live-label">"mistakes"</span></div>
             </div>
-            <div class="passage" node_ref=container>{passage}</div>
+            <div class=passage_class node_ref=container>{passage}</div>
             <div class="progress"><div class="progress-fill" style:width=move || format!("{:.1}%", live.get().progress * 100.0)></div></div>
             <div class="typing-foot muted small">
                 {move || if started.get() { mode_hint.to_string() } else { "Start typing - the timer starts with your first key.".to_string() }}
-                <span class="kbd-hint">"Esc restarts"</span>
+                <span class="foot-keys">
+                    {(!enter_hint.is_empty()).then(|| view! { <span class="kbd-hint">{enter_hint}</span> })}
+                    <span class="kbd-hint">"Esc restarts"</span>
+                </span>
             </div>
         </div>
     }
@@ -780,6 +1050,11 @@ fn ResultsPanel(result: SessionResult) -> impl IntoView {
         TextKind::Drill(_) => "New drill",
         TextKind::Saved { .. } => "Next saved passage",
         TextKind::Custom => "Type it again",
+        TextKind::Excel(_) => "New formulas",
+        TextKind::Code(_) => "Next snippet",
+        TextKind::Numbers(_) => "New numbers",
+        TextKind::Paragraphs(ParagraphStyle::Documents) => "Next document",
+        TextKind::Paragraphs(ParagraphStyle::Lines) => "New line drill",
     };
     let is_ai = matches!(t.kind, TextKind::Ai { .. });
     let text_for_check = t.text.clone();

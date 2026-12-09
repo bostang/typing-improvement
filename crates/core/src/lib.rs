@@ -8,6 +8,8 @@
 //! * [`analysis`] – per-session statistics (WPM, accuracy, per-key and per-bigram data)
 //! * [`profile`]  – long-term, recency-weighted skill profile and weakness ranking
 //! * [`drills`]   – offline practice generators built from your weaknesses
+//! * [`excel`], [`code`], [`numbers`], [`paragraphs`] – offline practice for Excel
+//!   formulas, code snippets, numbers and multi-line text (typed with Enter)
 //! * [`prompt`]   – the shared passage instructions, and the Claude request and response
 //! * [`gemini`]   – the Gemini request (with a cacheable opening) and response
 //! * [`pricing`]  – models, prices and token-cost accounting (incl. cache savings)
@@ -15,11 +17,15 @@
 
 pub mod analysis;
 pub mod api;
+pub mod code;
 pub mod drills;
 pub mod engine;
+pub mod excel;
 pub mod gemini;
 pub mod keyboard;
 pub mod library;
+pub mod numbers;
+pub mod paragraphs;
 pub mod pricing;
 pub mod profile;
 pub mod prompt;

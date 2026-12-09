@@ -8,14 +8,18 @@ The header has four pages (**Practice**, **Insights**, **Library**, **Settings**
 
 ## Practice
 
-Pick something to type from one of four tabs, then just start typing. The timer starts with your first key.
+Pick something to type from one of the tabs, then just start typing. The timer starts with your first key. The first four tabs are prose; the last four practise other kinds of typing.
 
 | Tab | What it gives you |
 |---|---|
 | **✨ Claude passage** or **✨ Gemini passage** | A new passage written for you. Choose a category (15 topics, or **Your topic** for anything you type in), a length (about 50, 100 or 180 words) and a difficulty (easy, normal, hard), then **Generate passage**. The tab is named after whoever writes passages (see [Settings](#settings)). |
 | **🎯 Smart drills** | Practice built offline from your own statistics, no AI needed: **Weak keys** (real words packed with your weakest keys), **Problem words** (words you recently missed or slowed down on), **Word bank** (your saved words, shuffled) and **Common words** (the 200 most common English words, a good warm-up). |
 | **📚 Saved** | Passages from your library, with your best speed on each. |
-| **✏️ Your text** | Paste anything you want to type (an article, a quote, notes to memorise). Tick **Save to library** to keep it. |
+| **✏️ Your text** | Paste anything you want to type (an article, a quote, notes to memorise). Tick **Save to library** to keep it, and **Keep line breaks** to type its line breaks with Enter. |
+| **📊 Excel** | Spreadsheet formulas, one per line, each confirmed with Enter as in a cell. **Basic** (arithmetic, SUM, AVERAGE, ROUND, text functions), **Intermediate** (IF, COUNTIF, SUMIF, VLOOKUP, IFERROR, TEXT, `$B$2` references) or **Advanced** (nested IF with AND/OR, INDEX/MATCH, XLOOKUP, SUMIFS, LET, FILTER, table references). Cells, ranges and criteria are random, so every set is new. |
+| **💻 Code** | Short, real snippets in **Java**, **C++**, **Python**, **Rust** or **HTML/XML**. Press Enter at the end of each line; the indentation of the next line is filled in for you, as in an editor. **Paste your own code** practises any snippet you like. |
+| **🔢 Numbers** | **In sentences** (times, prices, dates, phone numbers), **Digit groups** (more of the digits you miss or hesitate on) or **Data entry** (dates, IDs, amounts and percentages, one record per line). The length follows **Words per drill**. |
+| **📄 Paragraphs** | **Everyday documents** (emails, notes, lists, recipes, a story, a poem) laid out in lines and paragraphs, or a **Line-break drill** of common words in short lines. Press Enter at every line break, twice between paragraphs. |
 
 **Target my weak spots** (on the passage tab) asks the AI to work your weakest keys, tricky letter pairs, problem words and a few word-bank words into the passage. The line under it shows what it will target.
 
@@ -24,6 +28,8 @@ Pick something to type from one of four tabs, then just start typing. The timer 
 - **Stop on mistakes** (the default): the cursor only moves when you press the right key. This builds accuracy and gives the cleanest data about each key.
 - **Keep going** (choose it in Settings): wrong characters are accepted and shown in red. Fix them with **Backspace**; **Ctrl+Backspace** deletes a whole word.
 - **Esc** restarts the current text, during typing or on the results screen.
+- **Enter** types a line break wherever the text shows **↵** (only texts with line breaks use it). In code, the next line's indentation is filled in for you; with **Keep going**, **Backspace** at the start of a line removes that indentation together with the line break.
+- Words from code, formulas and bare numbers don't count as problem words, so they never end up in your drills or AI passages. The keys you miss (brackets, `=`, `$`, Enter and so on) still count.
 - Live speed shows while you type, unless you turn it off in Settings.
 
 ### Results
@@ -32,7 +38,7 @@ After each text you see your speed (with a badge for a new personal best), accur
 
 - **Retry (Esc)** types the same text again.
 - **Practise my mistakes** builds a drill from the keys and words you just missed.
-- **Next passage**, **New drill** or **Next saved passage** continues with the same kind of text.
+- **Next passage**, **New drill**, **Next snippet**, **New formulas** and so on continue with the same kind of text.
 - **☆ Save** keeps an AI passage in your library.
 - AI passages end with a one-line takeaway and, where it applies, the source the idea comes from.
 - **Words to work on** lists the words you mistyped (✗) or typed slowly (◷) in this run. Press **+** to keep one in your word bank.
@@ -44,7 +50,7 @@ Your progress over time, from every session you've typed:
 - **What to work on**: your weakest keys, tricky letter pairs, words that trip you up and common mix-ups (for example typing `r` when you meant `e`), ranked by mistakes and hesitation, with recent typing counting most. Buttons start a weak-keys drill, a problem-words drill or a targeted AI passage.
 - **Speed per session** and **Accuracy per session** charts.
 - **Keyboard heatmap**: which keys you miss most (assumes a US QWERTY layout).
-- **Mistakes by finger** and **Mistakes by character type** (lowercase letters, capitals, digits, punctuation and symbols, the space bar).
+- **Mistakes by finger** and **Mistakes by character type** (lowercase letters, capitals, digits, punctuation and symbols, the space bar, Enter). The heatmap's Enter key fills in once you've typed texts with line breaks; if Enter becomes a weak key, weak-key drills break into short lines.
 - **Recent sessions**: a table of your last sessions.
 
 A key or letter pair only counts as weak when it is clearly worse than your own average, so the list stays short and useful. It needs a few sessions of data before it says much.
@@ -74,7 +80,7 @@ How many passages were generated, how many were served from cache, what they cos
 
 - **Mistakes**: stop on mistakes, or keep going (applies from the next text).
 - **Show live speed while typing**.
-- **Words per drill**: 10 to 200 (default 40).
+- **Words per drill**: 10 to 200 (default 40). Number practice and the line-break drill use it too.
 
 ### Your data
 

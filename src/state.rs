@@ -8,14 +8,18 @@ use typing_core::api::{
     AddWords, Added, AppData, GenerateBody, GenerateResponse, PassageId, RecordSession,
     SessionInfo, UserInfo,
 };
+use typing_core::code::{self, Language};
 use typing_core::drills::{self, Drill};
+use typing_core::excel::{self, ExcelLevel};
 use typing_core::library::{bankable, Library, SavedPassage};
+use typing_core::numbers::{self, NumberStyle};
+use typing_core::paragraphs::{self, ParagraphStyle};
 use typing_core::pricing::{self, Ledger, Provider};
 use typing_core::profile::Profile;
 use typing_core::prompt::{self, ApiConfig, GenerationRequest, MAX_PRACTICE_WORDS};
 use typing_core::rng::Rng;
 use typing_core::settings::Settings;
-use typing_core::text::normalize;
+use typing_core::text::{normalize, normalize_lines, LineMode, TextStyle};
 
 use crate::api::{self, ApiError};
 use crate::storage::{self, KEY_API, KEY_CURRENT};
@@ -35,6 +39,10 @@ pub enum SourceTab {
     Drills,
     Saved,
     Custom,
+    Excel,
+    Code,
+    Numbers,
+    Paragraphs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +60,10 @@ pub enum TextKind {
     Drill(DrillKind),
     Saved { id: String },
     Custom,
+    Excel(ExcelLevel),
+    Code(Language),
+    Numbers(NumberStyle),
+    Paragraphs(ParagraphStyle),
 }
 
 impl TextKind {
@@ -61,6 +73,10 @@ impl TextKind {
             TextKind::Drill(_) => "drill",
             TextKind::Saved { .. } => "library",
             TextKind::Custom => "custom",
+            TextKind::Excel(_) => "excel",
+            TextKind::Code(_) => "code",
+            TextKind::Numbers(_) => "numbers",
+            TextKind::Paragraphs(_) => "paragraphs",
         }
     }
 }
@@ -78,15 +94,36 @@ pub struct PracticeText {
     /// What a drill or targeted passage focuses on.
     #[serde(default)]
     pub focus: String,
+    /// Prose, code, formulas or numbers: how it's shown and which words count.
+    #[serde(default)]
+    pub style: TextStyle,
 }
 
 impl PracticeText {
+    /// Built-in practice (drills, formulas, code, numbers, lines).
+    pub fn from_drill(d: Drill, kind: TextKind, style: TextStyle) -> Self {
+        PracticeText {
+            title: d.title,
+            text: d.text,
+            kind,
+            takeaway: String::new(),
+            source: String::new(),
+            focus: d.focus,
+            style,
+        }
+    }
+
     pub fn category(&self) -> String {
         match &self.kind {
             TextKind::Ai { category } => category.clone(),
             TextKind::Drill(_) => "drill".into(),
             TextKind::Saved { .. } => "saved".into(),
+            TextKind::Custom if self.style == TextStyle::Code => "code".into(),
             TextKind::Custom => "pasted".into(),
+            TextKind::Excel(_) => "excel".into(),
+            TextKind::Code(_) => "code".into(),
+            TextKind::Numbers(_) => "numbers".into(),
+            TextKind::Paragraphs(_) => "paragraphs".into(),
         }
     }
 }
@@ -245,6 +282,10 @@ pub fn kind_label(kind: &str) -> &'static str {
         "ai" => "AI passage",
         "drill" => "Drill",
         "library" => "Saved",
+        "excel" => "Excel",
+        "code" => "Code",
+        "numbers" => "Numbers",
+        "paragraphs" => "Paragraphs",
         _ => "Your text",
     }
 }
@@ -523,14 +564,111 @@ impl AppState {
             return;
         }
         let d = self.build_drill(kind);
-        self.start_text(PracticeText {
-            title: d.title,
-            text: d.text,
-            kind: TextKind::Drill(kind),
+        self.start_text(PracticeText::from_drill(
+            d,
+            TextKind::Drill(kind),
+            TextStyle::Prose,
+        ));
+    }
+
+    /// Title of the text on screen, so "next" can pick a different one.
+    fn current_title(&self) -> String {
+        self.current
+            .with_untracked(|c| c.as_ref().map(|t| t.title.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Words per drill, also the length of number and line-break practice.
+    fn drill_words(&self) -> usize {
+        self.settings
+            .with_untracked(|s| s.drill_words)
+            .clamp(10, 200)
+    }
+
+    /// A fresh set of Excel formulas at the chosen level.
+    pub fn start_excel(&self) {
+        let level = self.settings.with_untracked(|s| s.excel_level);
+        let mut rng = Rng::new(self.seed());
+        let d = excel::formula_drill(level, &mut rng, level.formulas());
+        self.start_text(PracticeText::from_drill(
+            d,
+            TextKind::Excel(level),
+            TextStyle::Formulas,
+        ));
+    }
+
+    /// A code snippet in the chosen language (a different one from the last).
+    pub fn start_code(&self) {
+        let lang = self.settings.with_untracked(|s| s.code_language);
+        let mut rng = Rng::new(self.seed());
+        let d = code::snippet_drill(lang, &mut rng, &self.current_title());
+        self.start_text(PracticeText::from_drill(
+            d,
+            TextKind::Code(lang),
+            TextStyle::Code,
+        ));
+    }
+
+    /// Number practice in the chosen style. Digit groups favour the digits you
+    /// miss or hesitate on.
+    pub fn start_numbers(&self) {
+        let style = self.settings.with_untracked(|s| s.number_style);
+        let weights = self.profile.with_untracked(numbers::digit_weights);
+        let mut rng = Rng::new(self.seed());
+        let d = numbers::number_drill(style, &mut rng, self.drill_words(), &weights);
+        self.start_text(PracticeText::from_drill(
+            d,
+            TextKind::Numbers(style),
+            TextStyle::Numbers,
+        ));
+    }
+
+    /// A multi-line document, or a drill of short lines.
+    pub fn start_paragraphs(&self) {
+        let style = self.settings.with_untracked(|s| s.paragraph_style);
+        let mut rng = Rng::new(self.seed());
+        let d = match style {
+            ParagraphStyle::Documents => {
+                paragraphs::document_drill(&mut rng, &self.current_title())
+            }
+            ParagraphStyle::Lines => paragraphs::line_drill(&mut rng, self.drill_words()),
+        };
+        self.start_text(PracticeText::from_drill(
+            d,
+            TextKind::Paragraphs(style),
+            TextStyle::Prose,
+        ));
+    }
+
+    /// Practise code the user pasted (line breaks and indentation kept).
+    pub fn practice_code(&self, raw: &str, save: bool) -> bool {
+        let text = normalize_lines(raw, LineMode::Code);
+        if text.chars().filter(|c| !c.is_whitespace()).count() < 2 {
+            self.toast(ToastKind::Error, "Paste some code first.");
+            return false;
+        }
+        let first: String = text
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(40)
+            .collect();
+        let t = PracticeText {
+            title: format!("Your code · {first}"),
+            focus: code::describe(&text),
+            text,
+            kind: TextKind::Custom,
             takeaway: String::new(),
             source: String::new(),
-            focus: d.focus,
-        });
+            style: TextStyle::Code,
+        };
+        if save {
+            self.save_text(&t);
+        }
+        self.start_text(t);
+        true
     }
 
     /// The per-request part of a passage request, from settings and your profile.
@@ -663,6 +801,7 @@ impl AppState {
                         takeaway: r.passage.takeaway,
                         source: r.passage.source,
                         focus,
+                        style: TextStyle::Prose,
                     });
                 }
                 Err(ApiError::SignedOut(_)) => {
@@ -797,6 +936,7 @@ impl AppState {
             return;
         };
         self.start_text(PracticeText {
+            style: TextStyle::of_category(&p.category),
             title: p.title,
             text: p.text,
             kind: TextKind::Saved { id: p.id },
@@ -806,17 +946,22 @@ impl AppState {
         });
     }
 
-    /// Practise text the user pasted.
-    pub fn practice_custom(&self, raw: &str, save: bool) -> bool {
-        let text = normalize(raw);
-        if text.chars().count() < 2 {
+    /// Practise text the user pasted. With `keep_lines`, its line breaks stay and
+    /// are typed with Enter.
+    pub fn practice_custom(&self, raw: &str, save: bool, keep_lines: bool) -> bool {
+        let text = if keep_lines {
+            normalize_lines(raw, LineMode::Prose)
+        } else {
+            normalize(raw)
+        };
+        if text.chars().filter(|c| !c.is_whitespace()).count() < 2 {
             self.toast(ToastKind::Error, "Paste or type some text first.");
             return false;
         }
         let title = {
-            let words: Vec<&str> = text.split(' ').take(6).collect();
+            let words: Vec<&str> = text.split_whitespace().take(6).collect();
             let mut t = words.join(" ");
-            if text.split(' ').count() > 6 {
+            if text.split_whitespace().count() > 6 {
                 t.push_str("...");
             }
             t
@@ -828,6 +973,7 @@ impl AppState {
             takeaway: String::new(),
             source: String::new(),
             focus: String::new(),
+            style: TextStyle::Prose,
         };
         if save {
             self.save_text(&t);
@@ -866,6 +1012,10 @@ impl AppState {
                 }
             }
             TextKind::Custom => self.restart(),
+            TextKind::Excel(_) => self.start_excel(),
+            TextKind::Code(_) => self.start_code(),
+            TextKind::Numbers(_) => self.start_numbers(),
+            TextKind::Paragraphs(_) => self.start_paragraphs(),
         }
     }
 }
@@ -876,6 +1026,10 @@ pub fn category_label(id: &str) -> String {
         "drill" => "Drill".into(),
         "saved" => "Saved".into(),
         "pasted" => "Your text".into(),
+        "excel" => "Excel formulas".into(),
+        "code" => "Code".into(),
+        "numbers" => "Numbers".into(),
+        "paragraphs" => "Paragraphs".into(),
         other => prompt::category(other)
             .map(|c| c.label.to_string())
             .unwrap_or_else(|| other.to_string()),

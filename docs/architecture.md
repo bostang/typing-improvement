@@ -81,12 +81,16 @@ crates/core/src/
   analysis.rs     per-session statistics
   profile.rs      long-term weighted skill profile and weakness ranking
   drills.rs       offline drill generator
+  excel.rs        Excel formula practice (random cells, ranges and criteria)
+  code.rs         code snippets in Java, C++, Python, Rust and HTML/XML
+  numbers.rs      number practice: sentences, digit groups, data-entry records
+  paragraphs.rs   multi-line documents and the line-break drill
   prompt.rs       shared instructions, Claude request (cache-friendly layout) and response parsing
   gemini.rs       Gemini request (with the extra examples for caching) and response parsing
   pricing.rs      providers, model prices, token cost and cache savings
   library.rs      saved passages and word bank
   settings.rs     settings and their limits
-  text.rs         text helpers (normalising, token estimates)
+  text.rs         text helpers (normalising, keeping line breaks, token estimates)
   keyboard.rs     US QWERTY layout and finger assignment
   words.rs        built-in English word list for drills
   rng.rs          small deterministic random numbers for drills
