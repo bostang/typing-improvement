@@ -9,7 +9,7 @@ publish = false
 typing-core = { path = "../core" }
 argon2 = "0.5"
 axum = "0.8"
-base64 = "0.22"
+base64 = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
 dotenvy = "0.15"
 getrandom = "0.4"
