@@ -1,0 +1,58 @@
+{
+  "about": "Templates for number practice: sentences and data-entry records (one per line). See README.md in this folder for the syntax and the functions money(), grouped(), race_time(), clock(), date() and phone().",
+  "lists": {
+    "months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    "airlines": ["BA", "LH", "AF", "KL", "NZ", "QF", "AC", "IB"],
+    "area_codes": [202, 212, 305, 415, 503, 617, 646, 718, 917]
+  },
+  "sentences": [
+    "Flight {pick(airlines)} {int(100, 9899)} leaves gate {pick('A', 'B', 'C', 'D', 'E')}{int(1, 48)} at {clock(6, 21)} and lands {int(45, 190)} minutes later.",
+    {
+      "let": ["qty = int(2, 48)", "price = int(150, 4999)"],
+      "text": "We ordered {qty} boxes at ${money(price)} each, so the total came to ${money(price * qty)}."
+    },
+    "Call {phone()} before {clock(10, 19)} to book a table for {int(2, 12)}.",
+    "In {int(1890, 2025)} the town had {grouped(int(1200, 98000))} residents and {int(2, 40)} schools.",
+    {
+      "let": ["month = pick(months)", "from = int(1, 20)"],
+      "text": "Room {int(101, 940)} on floor {int(1, 12)} is free from {month} {from} to {month} {from + int(2, 8)}."
+    },
+    {
+      "let": ["km = int(3, 21)", "pace = int(270, 420)"],
+      "text": "She ran {km} km in {race_time(km * pace)}, a pace of {race_time(pace)} per km."
+    },
+    "Invoice #{int(10000, 99999)} for ${money(int(2500, 2500000))} is due on {pick(months)} {int(1, 20)}.",
+    "The recipe needs {int(10, 60) * 10} g of flour, {int(4, 30) * 10} ml of milk and {int(2, 4)} eggs.",
+    "Bus {int(1, 299)} stops here every {pick(6, 8, 10, 12, 15, 20, 30)} minutes between {clock(5, 9)} and {clock(18, 23)}.",
+    "Version {int(1, 9)}.{int(0, 19)}.{int(0, 40)} fixed {int(3, 140)} bugs and cut load time by {int(5, 60)}%.",
+    "The parcel weighs {int(0, 24)}.{int(1, 9)} kg and measures {int(10, 80)} x {int(10, 60)} x {int(5, 40)} cm.",
+    {
+      "let": ["pct = pick(10, 15, 20, 25, 30, 40, 50)", "before = int(20, 500) * 100 - 1"],
+      "text": "Save {pct}% on {int(3, 12)} items and the bill drops from ${money(before)} to ${money(before * (100 - pct) / 100)}."
+    },
+    {
+      "let": ["a = int(12, 98)"],
+      "text": "After {int(3, 12)} rounds the score is {a} to {int(10, a)}, with {int(5, 60)} points left to play."
+    },
+    "Train {int(100, 9999)} departs from platform {int(1, 16)} at {clock(5, 11)} and arrives at {clock(12, 22)}.",
+    "Apartment {int(1, 42)}{pick('A', 'B', 'C', 'D')} rents for ${grouped(int(18, 90) * 25)} a month, plus ${int(40, 180)} for power and water.",
+    {
+      "let": ["tablets = int(1, 2)", "hours = pick(4, 6, 8, 12)"],
+      "text": "Take {tablets} tablets every {hours} hours, and no more than {tablets * 24 / hours} in 24 hours."
+    }
+  ],
+  "records": [
+    {
+      "let": ["qty = int(1, 48)", "price = int(99, 24999)"],
+      "text": "{date()} INV-{int(10000, 99999)} {qty} x ${money(price)} = ${money(price * qty)}"
+    },
+    {
+      "let": ["h = int(6, 10)", "m = pick(0, 15, 30, 45)", "q = int(16, 40)", "end = h * 60 + m + q * 15"],
+      "text": "{date()} {pad(h, 2)}:{pad(m, 2)}-{pad(end / 60, 2)}:{pad(end % 60, 2)} {q / 4.0} h Room {int(1, 40)}"
+    },
+    "{date()} {int(-5, 34)}.{int(0, 9)} C {int(20, 95)}% {int(0, 60)} km/h {int(985, 1035)} hPa",
+    "ACC-{pad(int(0, 9999), 4)}-{pad(int(0, 9999), 4)} ${money(int(1000, 2000000))} {int(0, 9)}.{pad(int(0, 99), 2)}% {date()}",
+    "#{int(1000, 9999)} {phone()} ext. {int(100, 4999)} {date()}",
+    "SKU {int(100000, 999999)} qty {int(0, 480)} @ ${money(int(99, 9999))} reorder at {int(5, 50)}"
+  ]
+}

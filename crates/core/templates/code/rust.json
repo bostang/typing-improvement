@@ -1,0 +1,138 @@
+{
+  "about": "Rust snippets for code practice. See ../README.md.",
+  "language": "Rust",
+  "snippets": [
+    {
+      "title": "Struct and impl",
+      "code": [
+        "#[derive(Debug, Clone, PartialEq)]",
+        "struct Point {",
+        "    x: f64,",
+        "    y: f64,",
+        "}",
+        "",
+        "impl Point {",
+        "    fn distance(&self, other: &Point) -> f64 {",
+        "        let dx = self.x - other.x;",
+        "        let dy = self.y - other.y;",
+        "        (dx * dx + dy * dy).sqrt()",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "title": "Enums and match",
+      "code": [
+        "enum Command {",
+        "    Move { x: i32, y: i32 },",
+        "    Say(String),",
+        "    Quit,",
+        "}",
+        "",
+        "fn run(cmd: Command) -> String {",
+        "    match cmd {",
+        "        Command::Move { x, y } => format!(\"go to ({x}, {y})\"),",
+        "        Command::Say(text) => text,",
+        "        Command::Quit => \"bye\".to_string(),",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "title": "Errors with ?",
+      "code": [
+        "use std::fs;",
+        "use std::io;",
+        "",
+        "fn count_lines(path: &str) -> io::Result<usize> {",
+        "    let text = fs::read_to_string(path)?;",
+        "    Ok(text.lines().filter(|l| !l.trim().is_empty()).count())",
+        "}"
+      ]
+    },
+    {
+      "title": "Iterator chain",
+      "code": [
+        "fn top_scores(scores: &[(String, u32)], n: usize) -> Vec<&str> {",
+        "    let mut sorted: Vec<_> = scores.iter().collect();",
+        "    sorted.sort_by(|a, b| b.1.cmp(&a.1));",
+        "    sorted.iter().take(n).map(|(s, _)| s.as_str()).collect()",
+        "}"
+      ]
+    },
+    {
+      "title": "Counting words",
+      "code": [
+        "use std::collections::HashMap;",
+        "",
+        "fn word_counts(text: &str) -> HashMap<String, usize> {",
+        "    let mut counts = HashMap::new();",
+        "    for word in text.split_whitespace() {",
+        "        *counts.entry(word.to_lowercase()).or_insert(0) += 1;",
+        "    }",
+        "    counts",
+        "}"
+      ]
+    },
+    {
+      "title": "Traits",
+      "code": [
+        "trait Shape {",
+        "    fn area(&self) -> f64;",
+        "    fn name(&self) -> &str {",
+        "        \"shape\"",
+        "    }",
+        "}",
+        "",
+        "struct Circle {",
+        "    radius: f64,",
+        "}",
+        "",
+        "impl Shape for Circle {",
+        "    fn area(&self) -> f64 {",
+        "        std::f64::consts::PI * self.radius * self.radius",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "title": "Binary search",
+      "code": [
+        "use std::cmp::Ordering;",
+        "",
+        "fn find(items: &[i32], target: i32) -> Option<usize> {",
+        "    let (mut lo, mut hi) = (0, items.len());",
+        "    while lo < hi {",
+        "        let mid = lo + (hi - lo) / 2;",
+        "        match items[mid].cmp(&target) {",
+        "            Ordering::Equal => return Some(mid),",
+        "            Ordering::Less => lo = mid + 1,",
+        "            Ordering::Greater => hi = mid,",
+        "        }",
+        "    }",
+        "    None",
+        "}"
+      ]
+    },
+    {
+      "title": "Generics and a test",
+      "code": [
+        "fn largest<T: PartialOrd + Copy>(items: &[T]) -> Option<T> {",
+        "    let mut iter = items.iter().copied();",
+        "    let first = iter.next()?;",
+        "    Some(iter.fold(first, |a, b| if b > a { b } else { a }))",
+        "}",
+        "",
+        "#[cfg(test)]",
+        "mod tests {",
+        "    use super::*;",
+        "",
+        "    #[test]",
+        "    fn finds_the_largest() {",
+        "        assert_eq!(largest(&[3, 9, 4]), Some(9));",
+        "    }",
+        "}"
+      ]
+    }
+  ]
+}

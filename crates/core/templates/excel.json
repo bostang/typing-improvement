@@ -1,0 +1,82 @@
+{
+  "about": "Excel formula templates, one list per level. See README.md in this folder for the template syntax and the functions cell(), range(), col(), row(), first(), last() and table().",
+  "lists": {
+    "sheets": ["Data", "Sales", "Prices", "Staff", "Lookup", "Sheet2"],
+    "quoted_sheets": ["'Q1 Sales'", "'Price List'", "'2026 Budget'", "'Team Data'"],
+    "words": ["East", "West", "North", "South", "Paid", "Open", "Closed", "Done", "Pending", "Shipped", "Online", "Retail"],
+    "text_formats": ["yyyy-mm-dd", "dd/mm/yyyy", "mmm d, yyyy", "$#,##0.00", "0.0%"],
+    "factors": ["0.05", "0.08", "0.12", "0.15", "0.20", "0.25", "0.85", "0.90", "1.08", "1.15", "1.20", "1.25"]
+  },
+  "tables": [
+    { "name": "Sales", "amount": "Amount", "category": "Region", "values": ["East", "West", "North", "South"] },
+    { "name": "Orders", "amount": "Total", "category": "Status", "values": ["Paid", "Open", "Shipped", "Pending"] },
+    { "name": "Staff", "amount": "Salary", "category": "Team", "values": ["Sales", "Support", "Design", "Finance"] },
+    { "name": "Stock", "amount": "Qty", "category": "Store", "values": ["Online", "Retail", "Outlet", "Downtown"] }
+  ],
+  "basic": [
+    "=SUM({range()})",
+    "=AVERAGE({range()})",
+    "={pick('MAX', 'MIN')}({range()})",
+    "={pick('COUNT', 'COUNTA')}({range()})",
+    "={cell()}{pick('+', '-', '*', '/')}{cell()}",
+    "={cell()}*{pick(factors)}",
+    "=ROUND({cell()}*{cell()},2)",
+    "=SUM({cell()},{cell()},{cell()})",
+    "=({cell()}+{cell()})/2",
+    "=TODAY()-{cell()}",
+    "={pick('UPPER', 'LOWER', 'PROPER', 'LEN', 'TRIM')}({cell()})",
+    { "let": ["r = range()"], "text": "=SUM({r})/COUNT({r})" },
+    "={cell()}*(1+{int(2, 25)}%)",
+    { "let": ["r = range()"], "text": "=MAX({r})-MIN({r})" }
+  ],
+  "intermediate": [
+    "=IF({cell()}>={int(5, 18) * 5},\"Pass\",\"Fail\")",
+    "=IF({cell()}=\"{pick(words)}\",{cell()}*{pick(factors)},0)",
+    "=COUNTIF({range()},\"{pick(words)}\")",
+    "=COUNTIF({range()},\">{int(1, 40) * 25}\")",
+    "=SUMIF({range()},\"{pick(words)}\",{range()})",
+    "=AVERAGEIF({range()},\">0\")",
+    "=VLOOKUP({cell()},{pick(sheets)}!$A$2:$D${int(20, 500)},{int(2, 4)},FALSE)",
+    "=IFERROR({cell()}/{cell()},0)",
+    "=ROUND(AVERAGE({range()}),{int(0, 2)})",
+    "=TEXT({cell()},\"{pick(text_formats)}\")",
+    "={pick('LEFT', 'RIGHT')}({cell()},{int(1, 6)})",
+    "=MID({cell()},{int(2, 6)},{int(2, 8)})",
+    "={cell()}&\" \"&{cell()}",
+    "=CONCAT({cell()},\", \",{cell()})",
+    { "let": ["c = col()"], "text": "={c}{first()}/SUM(${c}${first()}:${c}${last()})" },
+    "=DATEDIF({cell()},TODAY(),\"y\")",
+    "=PMT({pick('3.5', '4.25', '5', '6.1', '7.4')}%/12,{pick(60, 120, 180, 240, 360)},-{int(5, 60) * 5000})",
+    "=COUNTBLANK({range()})",
+    "=SUMPRODUCT({range()},{range()})"
+  ],
+  "advanced": [
+    "=IF(AND({cell()}>={int(4, 18) * 5},{cell()}<>\"No\"),\"Approved\",\"Review\")",
+    {
+      "let": ["c = cell()", "low = int(2, 8) * 10", "high = low + int(2, 6) * 10"],
+      "text": "=IF({c}>{high},\"High\",IF({c}>{low},\"Medium\",\"Low\"))"
+    },
+    "=INDEX({range()},MATCH({cell()},{range()},0))",
+    { "let": ["r = range()"], "text": "=INDEX({range()},MATCH(MAX({r}),{r},0))" },
+    {
+      "let": ["s = pick(sheets)", "c = pick('B', 'C', 'D', 'E')"],
+      "text": "=XLOOKUP({cell()},{s}!A:A,{s}!{c}:{c},\"Not found\")"
+    },
+    "=SUMIFS({range()},{range()},\"{pick(words)}\",{range()},\">=\"&${pick('H', 'I', 'J')}${int(1, 4)})",
+    "=COUNTIFS({range()},\"{pick(words)}\",{range()},\">{int(1, 40) * 25}\")",
+    "=IFERROR(VLOOKUP({cell()},{pick(quoted_sheets)}!$A:$F,{int(2, 6)},FALSE),\"\")",
+    "=SUMPRODUCT(({range()}=\"{pick(words)}\")*{range()})",
+    "=LET(total,SUM({range()}),tax,total*{int(5, 25)}%,total+tax)",
+    {
+      "let": ["c = pick('B', 'C', 'D')"],
+      "text": "=FILTER(A{first()}:F{last()},{c}{first()}:{c}{last()}=\"{pick(words)}\",\"None\")"
+    },
+    "=TEXTJOIN(\", \",TRUE,UNIQUE({range()}))",
+    "=SORT(UNIQUE({range()}))",
+    "=SUMIFS({table('name')}[{table('amount')}],{table('name')}[{table('category')}],\"{table('value')}\")",
+    { "let": ["a = cell()", "b = cell()"], "text": "=ROUND(({a}-{b})/{b}*100,1)&\"%\"" },
+    { "let": ["a = cell()", "b = cell()"], "text": "=IF(OR({a}=\"\",{b}=\"\"),\"Missing\",{a}*{b})" },
+    { "let": ["c = cell()"], "text": "=NETWORKDAYS({c},EOMONTH({c},{int(0, 3)}))" },
+    "=AVERAGEIFS({range()},{range()},\"{pick(words)}\",{range()},\"<>\")"
+  ]
+}

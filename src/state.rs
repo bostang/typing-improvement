@@ -10,6 +10,8 @@ use typing_core::api::{
 };
 use typing_core::code::{self, Language};
 use typing_core::drills::{self, Drill};
+use typing_core::endless::EndlessSource;
+use typing_core::endurance::Endurance;
 use typing_core::excel::{self, ExcelLevel};
 use typing_core::library::{bankable, Library, SavedPassage};
 use typing_core::numbers::{self, NumberStyle};
@@ -43,6 +45,7 @@ pub enum SourceTab {
     Code,
     Numbers,
     Paragraphs,
+    Endless,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,14 +59,20 @@ pub enum DrillKind {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TextKind {
-    Ai { category: String },
+    Ai {
+        category: String,
+    },
     Drill(DrillKind),
-    Saved { id: String },
+    Saved {
+        id: String,
+    },
     Custom,
     Excel(ExcelLevel),
     Code(Language),
     Numbers(NumberStyle),
     Paragraphs(ParagraphStyle),
+    /// Text that keeps coming until you stop (the text is made as you type).
+    Endless(EndlessSource),
 }
 
 impl TextKind {
@@ -77,6 +86,7 @@ impl TextKind {
             TextKind::Code(_) => "code",
             TextKind::Numbers(_) => "numbers",
             TextKind::Paragraphs(_) => "paragraphs",
+            TextKind::Endless(_) => "endless",
         }
     }
 }
@@ -124,8 +134,18 @@ impl PracticeText {
             TextKind::Code(_) => "code".into(),
             TextKind::Numbers(_) => "numbers".into(),
             TextKind::Paragraphs(_) => "paragraphs".into(),
+            TextKind::Endless(_) => "endless".into(),
         }
     }
+}
+
+/// What an endless session adds to its results.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndlessResult {
+    /// How speed held up (sessions of a minute or more).
+    pub endurance: Option<Endurance>,
+    /// From the first key press to the last, breaks included.
+    pub total_ms: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +153,8 @@ pub struct SessionResult {
     pub text: PracticeText,
     pub analysis: SessionAnalysis,
     pub new_best: bool,
+    /// Set for endless sessions.
+    pub endless: Option<EndlessResult>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,6 +308,7 @@ pub fn kind_label(kind: &str) -> &'static str {
         "code" => "Code",
         "numbers" => "Numbers",
         "paragraphs" => "Paragraphs",
+        "endless" => "Endless",
         _ => "Your text",
     }
 }
@@ -638,6 +661,21 @@ impl AppState {
             TextKind::Paragraphs(style),
             TextStyle::Prose,
         ));
+    }
+
+    /// Endless practice from the chosen source: text keeps coming until you stop.
+    /// The typing area makes the text as you go.
+    pub fn start_endless(&self) {
+        let source = self.settings.with_untracked(|s| s.endless_source);
+        self.start_text(PracticeText {
+            title: format!("Endless · {}", source.label()),
+            text: String::new(),
+            kind: TextKind::Endless(source),
+            takeaway: String::new(),
+            source: String::new(),
+            focus: String::new(),
+            style: TextStyle::Prose,
+        });
     }
 
     /// Practise code the user pasted (line breaks and indentation kept).
@@ -1016,6 +1054,7 @@ impl AppState {
             TextKind::Code(_) => self.start_code(),
             TextKind::Numbers(_) => self.start_numbers(),
             TextKind::Paragraphs(_) => self.start_paragraphs(),
+            TextKind::Endless(_) => self.start_endless(),
         }
     }
 }
@@ -1030,6 +1069,7 @@ pub fn category_label(id: &str) -> String {
         "code" => "Code".into(),
         "numbers" => "Numbers".into(),
         "paragraphs" => "Paragraphs".into(),
+        "endless" => "Endless".into(),
         other => prompt::category(other)
             .map(|c| c.label.to_string())
             .unwrap_or_else(|| other.to_string()),

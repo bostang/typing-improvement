@@ -9,6 +9,7 @@ mod account;
 mod api;
 mod app;
 mod charts;
+mod endless_view;
 mod insights;
 mod library_view;
 mod practice;

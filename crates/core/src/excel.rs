@@ -1,11 +1,16 @@
 //! Excel formula practice: realistic spreadsheet formulas, one per line. Each ends
 //! with Enter, as when you confirm a cell. Cell references, ranges, sheet names,
-//! criteria and numbers are random, so every set is new.
+//! criteria and numbers are random, so every set is new. The formula templates
+//! and their vocabulary live in `templates/excel.json`.
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::drills::Drill;
 use crate::rng::Rng;
+use crate::template::{self, Env, Lists, Template, TemplateDef, Value};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExcelLevel {
@@ -55,341 +60,187 @@ impl ExcelLevel {
     }
 }
 
-const SHEETS: [&str; 6] = ["Data", "Sales", "Prices", "Staff", "Lookup", "Sheet2"];
-const QUOTED_SHEETS: [&str; 4] = ["'Q1 Sales'", "'Price List'", "'2026 Budget'", "'Team Data'"];
-const WORDS: [&str; 12] = [
-    "East", "West", "North", "South", "Paid", "Open", "Closed", "Done", "Pending", "Shipped",
-    "Online", "Retail",
-];
-/// Excel tables: name, number column, category column and its values.
-type Table = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static [&'static str],
-);
-const TABLES: [Table; 4] = [
-    (
-        "Sales",
-        "Amount",
-        "Region",
-        &["East", "West", "North", "South"],
-    ),
-    (
-        "Orders",
-        "Total",
-        "Status",
-        &["Paid", "Open", "Shipped", "Pending"],
-    ),
-    (
-        "Staff",
-        "Salary",
-        "Team",
-        &["Sales", "Support", "Design", "Finance"],
-    ),
-    (
-        "Stock",
-        "Qty",
-        "Store",
-        &["Online", "Retail", "Outlet", "Downtown"],
-    ),
-];
-const TEXT_FORMATS: [&str; 5] = [
-    "yyyy-mm-dd",
-    "dd/mm/yyyy",
-    "mmm d, yyyy",
-    "$#,##0.00",
-    "0.0%",
-];
-
-struct Gen<'a> {
-    rng: &'a mut Rng,
+/// The formulas and their vocabulary, from `templates/excel.json`.
+struct Formulas {
+    lists: Lists,
+    tables: Vec<Table>,
+    basic: Vec<Template>,
+    intermediate: Vec<Template>,
+    advanced: Vec<Template>,
 }
 
-impl Gen<'_> {
-    fn pick<T: Copy>(&mut self, xs: &[T]) -> T {
-        xs[self.rng.below(xs.len())]
-    }
-    fn int(&mut self, lo: u32, hi: u32) -> u32 {
-        lo + self.rng.below((hi - lo + 1) as usize) as u32
-    }
-    fn col(&mut self) -> char {
-        char::from(b'A' + self.rng.below(8) as u8)
-    }
-    /// Two different columns.
-    fn cols2(&mut self) -> (char, char) {
-        let a = self.col();
-        let mut b = self.col();
-        while b == a {
-            b = self.col();
+/// An Excel table, for structured references like `Sales[Amount]`.
+#[derive(Deserialize)]
+struct Table {
+    name: String,
+    /// A column of numbers.
+    amount: String,
+    /// A column of categories, and some of its values.
+    category: String,
+    values: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ExcelFile {
+    #[serde(default)]
+    lists: BTreeMap<String, Vec<serde_json::Value>>,
+    #[serde(default)]
+    tables: Vec<Table>,
+    basic: Vec<TemplateDef>,
+    intermediate: Vec<TemplateDef>,
+    advanced: Vec<TemplateDef>,
+}
+
+fn load() -> Result<Formulas, String> {
+    let f: ExcelFile = template::read_json("excel.json", include_str!("../templates/excel.json"));
+    Ok(Formulas {
+        lists: template::lists_from(f.lists)?,
+        tables: f.tables,
+        basic: template::parse_all(&f.basic, "basic")?,
+        intermediate: template::parse_all(&f.intermediate, "intermediate")?,
+        advanced: template::parse_all(&f.advanced, "advanced")?,
+    })
+}
+
+static FORMULAS: LazyLock<Formulas> =
+    LazyLock::new(|| load().unwrap_or_else(|e| panic!("crates/core/templates/excel.json: {e}")));
+
+impl Formulas {
+    fn level(&self, level: ExcelLevel) -> &[Template] {
+        match level {
+            ExcelLevel::Basic => &self.basic,
+            ExcelLevel::Intermediate => &self.intermediate,
+            ExcelLevel::Advanced => &self.advanced,
         }
-        (a, b)
     }
-    fn cell(&mut self) -> String {
-        let (c, r) = (self.col(), self.int(2, 60));
-        format!("{c}{r}")
+}
+
+/// The formula templates for a level (to list or test them).
+pub fn templates(level: ExcelLevel) -> &'static [Template] {
+    FORMULAS.level(level)
+}
+
+/// The sheet a formula is written on. Within one formula, every `cell()` is on
+/// the same row, every `range()` covers the same rows, and each new cell, range
+/// or `col()` takes a different column (A to H), as in real formulas like
+/// `=SUMIF(A2:A41,"East",C2:C41)`.
+struct Sheet<'a> {
+    tables: &'a [Table],
+    used: Vec<char>,
+    row: Option<i64>,
+    rows: Option<(i64, i64)>,
+    table: Option<usize>,
+}
+
+impl<'a> Sheet<'a> {
+    fn new(tables: &'a [Table]) -> Self {
+        Sheet {
+            tables,
+            used: Vec::new(),
+            row: None,
+            rows: None,
+            table: None,
+        }
     }
-    /// Two different cells in the same row (like B7 and D7).
-    fn cells2(&mut self) -> (String, String) {
-        let (a, b) = self.cols2();
-        let r = self.int(2, 60);
-        (format!("{a}{r}"), format!("{b}{r}"))
+
+    fn col(&mut self, rng: &mut Rng) -> char {
+        let free: Vec<char> = ('A'..='H').filter(|c| !self.used.contains(c)).collect();
+        let c = if free.is_empty() {
+            char::from(b'A' + rng.below(8) as u8)
+        } else {
+            free[rng.below(free.len())]
+        };
+        self.used.push(c);
+        c
     }
+
+    /// The row for cells, 2 to 60.
+    fn row(&mut self, rng: &mut Rng) -> i64 {
+        *self.row.get_or_insert_with(|| 2 + rng.below(59) as i64)
+    }
+
     /// The rows of a block of data, e.g. 2 to 41.
-    fn rows(&mut self) -> (u32, u32) {
-        let first = self.int(2, 5);
-        (first, first + self.int(8, 120))
+    fn rows(&mut self, rng: &mut Rng) -> (i64, i64) {
+        *self.rows.get_or_insert_with(|| {
+            let first = 2 + rng.below(4) as i64;
+            (first, first + 8 + rng.below(113) as i64)
+        })
     }
-    fn range(&mut self) -> String {
-        let c = self.col();
-        let r = self.rows();
-        range(c, r)
-    }
-    /// A number with two decimals below 2, like 1.08 or 0.15.
-    fn factor(&mut self) -> String {
-        let hundredths = self.pick(&[5, 8, 12, 15, 20, 25, 85, 90, 108, 115, 120, 125]);
-        format!("{}.{:02}", hundredths / 100, hundredths % 100)
-    }
-}
 
-fn range(col: char, (a, b): (u32, u32)) -> String {
-    format!("{col}{a}:{col}{b}")
-}
-
-fn abs_range(col: char, (a, b): (u32, u32)) -> String {
-    format!("${col}${a}:${col}${b}")
-}
-
-fn basic(g: &mut Gen) -> String {
-    match g.rng.below(14) {
-        0 => format!("=SUM({})", g.range()),
-        1 => format!("=AVERAGE({})", g.range()),
-        2 => {
-            let f = g.pick(&["MAX", "MIN"]);
-            format!("={f}({})", g.range())
+    /// `table('name' | 'amount' | 'category' | 'value')` of one table per formula.
+    fn table(&mut self, args: &[Value], rng: &mut Rng) -> Result<Value, String> {
+        if self.tables.is_empty() {
+            return Err("table() needs \"tables\" in excel.json".into());
         }
-        3 => {
-            let f = g.pick(&["COUNT", "COUNTA"]);
-            format!("={f}({})", g.range())
-        }
-        4 => {
-            let (a, b) = g.cells2();
-            let op = g.pick(&['+', '-', '*', '/']);
-            format!("={a}{op}{b}")
-        }
-        5 => format!("={}*{}", g.cell(), g.factor()),
-        6 => {
-            let (a, b) = g.cells2();
-            format!("=ROUND({a}*{b},2)")
-        }
-        7 => format!("=SUM({},{},{})", g.cell(), g.cell(), g.cell()),
-        8 => {
-            let (a, b) = g.cells2();
-            format!("=({a}+{b})/2")
-        }
-        9 => format!("=TODAY()-{}", g.cell()),
-        10 => {
-            let f = g.pick(&["UPPER", "LOWER", "PROPER", "LEN", "TRIM"]);
-            format!("={f}({})", g.cell())
-        }
-        11 => {
-            let r = g.range();
-            format!("=SUM({r})/COUNT({r})")
-        }
-        12 => format!("={}*(1+{}%)", g.cell(), g.int(2, 25)),
-        _ => {
-            let r = g.range();
-            format!("=MAX({r})-MIN({r})")
-        }
+        let tables = self.tables;
+        let t = &tables[*self.table.get_or_insert_with(|| rng.below(tables.len()))];
+        let field = match args {
+            [Value::Text(f)] => f.as_str(),
+            _ => return Err("table() takes 'name', 'amount', 'category' or 'value'".into()),
+        };
+        let v = match field {
+            "name" => t.name.clone(),
+            "amount" => t.amount.clone(),
+            "category" => t.category.clone(),
+            "value" if !t.values.is_empty() => t.values[rng.below(t.values.len())].clone(),
+            "value" => return Err(format!("table {} has no values", t.name)),
+            other => return Err(format!("table() has no field '{other}'")),
+        };
+        Ok(Value::Text(v))
     }
 }
 
-fn intermediate(g: &mut Gen) -> String {
-    match g.rng.below(16) {
-        0 => {
-            let n = g.int(5, 18) * 5;
-            format!("=IF({}>={n},\"Pass\",\"Fail\")", g.cell())
-        }
-        1 => {
-            let (a, b) = g.cells2();
-            let w = g.pick(&WORDS);
-            format!("=IF({a}=\"{w}\",{b}*{},0)", g.factor())
-        }
-        2 => format!("=COUNTIF({},\"{}\")", g.range(), g.pick(&WORDS)),
-        3 => format!("=COUNTIF({},\">{}\")", g.range(), g.int(1, 40) * 25),
-        4 => {
-            let (a, b) = g.cols2();
-            let r = g.rows();
-            let w = g.pick(&WORDS);
-            format!("=SUMIF({},\"{w}\",{})", range(a, r), range(b, r))
-        }
-        5 => format!("=AVERAGEIF({},\">0\")", g.range()),
-        6 => {
-            let (c, sheet, last, k) = (g.cell(), g.pick(&SHEETS), g.int(20, 500), g.int(2, 4));
-            format!("=VLOOKUP({c},{sheet}!$A$2:$D${last},{k},FALSE)")
-        }
-        7 => {
-            let (a, b) = g.cells2();
-            format!("=IFERROR({a}/{b},0)")
-        }
-        8 => format!("=ROUND(AVERAGE({}),{})", g.range(), g.int(0, 2)),
-        9 => format!("=TEXT({},\"{}\")", g.cell(), g.pick(&TEXT_FORMATS)),
-        10 => {
-            let c = g.cell();
-            match g.rng.below(3) {
-                0 => format!("=LEFT({c},{})", g.int(1, 6)),
-                1 => format!("=RIGHT({c},{})", g.int(1, 6)),
-                _ => format!("=MID({c},{},{})", g.int(2, 6), g.int(2, 8)),
-            }
-        }
-        11 => {
-            let (a, b) = g.cells2();
-            if g.rng.chance(0.5) {
-                format!("={a}&\" \"&{b}")
+impl Env for Sheet<'_> {
+    fn call(
+        &mut self,
+        name: &str,
+        args: &[Value],
+        rng: &mut Rng,
+        _: &Lists,
+    ) -> Option<Result<Value, String>> {
+        let no_args = |v: Value| {
+            if args.is_empty() {
+                Ok(v)
             } else {
-                format!("=CONCAT({a},\", \",{b})")
+                Err(format!("{name}() takes no values"))
             }
-        }
-        12 => {
-            let c = g.col();
-            let r = g.rows();
-            format!("={c}{}/SUM({})", r.0, abs_range(c, r))
-        }
-        13 => format!("=DATEDIF({},TODAY(),\"y\")", g.cell()),
-        14 => {
-            let rate = g.pick(&["3.5", "4.25", "5", "6.1", "7.4"]);
-            let months = g.pick(&[60, 120, 180, 240, 360]);
-            let amount = g.int(5, 60) * 5000;
-            format!("=PMT({rate}%/12,{months},-{amount})")
-        }
-        _ => {
-            if g.rng.chance(0.5) {
-                format!("=COUNTBLANK({})", g.range())
-            } else {
-                let (a, b) = g.cols2();
-                let r = g.rows();
-                format!("=SUMPRODUCT({},{})", range(a, r), range(b, r))
+        };
+        Some(match name {
+            "col" => {
+                let c = self.col(rng);
+                no_args(Value::Text(c.to_string()))
             }
-        }
+            "cell" => {
+                let (c, r) = (self.col(rng), self.row(rng));
+                no_args(Value::Text(format!("{c}{r}")))
+            }
+            "range" => {
+                let c = self.col(rng);
+                let (a, b) = self.rows(rng);
+                no_args(Value::Text(format!("{c}{a}:{c}{b}")))
+            }
+            "row" => {
+                let r = self.row(rng);
+                no_args(Value::Int(r))
+            }
+            "first" => {
+                let (a, _) = self.rows(rng);
+                no_args(Value::Int(a))
+            }
+            "last" => {
+                let (_, b) = self.rows(rng);
+                no_args(Value::Int(b))
+            }
+            "table" => self.table(args, rng),
+            _ => return None,
+        })
     }
 }
 
-fn advanced(g: &mut Gen) -> String {
-    match g.rng.below(18) {
-        0 => {
-            let (a, b) = g.cells2();
-            let n = g.int(4, 18) * 5;
-            format!("=IF(AND({a}>={n},{b}<>\"No\"),\"Approved\",\"Review\")")
-        }
-        1 => {
-            let c = g.cell();
-            let low = g.int(2, 8) * 10;
-            let high = low + g.int(2, 6) * 10;
-            format!("=IF({c}>{high},\"High\",IF({c}>{low},\"Medium\",\"Low\"))")
-        }
-        2 => {
-            let (a, b) = g.cols2();
-            let r = g.rows();
-            format!(
-                "=INDEX({},MATCH({},{},0))",
-                range(a, r),
-                g.cell(),
-                range(b, r)
-            )
-        }
-        3 => {
-            let (a, b) = g.cols2();
-            let r = g.rows();
-            let rb = range(b, r);
-            format!("=INDEX({},MATCH(MAX({rb}),{rb},0))", range(a, r))
-        }
-        4 => {
-            let (c, sheet, col) = (g.cell(), g.pick(&SHEETS), g.pick(&['B', 'C', 'D', 'E']));
-            format!("=XLOOKUP({c},{sheet}!A:A,{sheet}!{col}:{col},\"Not found\")")
-        }
-        5 => {
-            let r = g.rows();
-            let (a, b) = g.cols2();
-            let mut c = g.col();
-            while c == a || c == b {
-                c = g.col();
-            }
-            let w = g.pick(&WORDS);
-            let limit = format!("${}${}", g.pick(&['H', 'I', 'J']), g.int(1, 4));
-            format!(
-                "=SUMIFS({},{},\"{w}\",{},\">=\"&{limit})",
-                range(a, r),
-                range(b, r),
-                range(c, r)
-            )
-        }
-        6 => {
-            let (a, b) = g.cols2();
-            let r = g.rows();
-            let w = g.pick(&WORDS);
-            let n = g.int(1, 40) * 25;
-            format!(
-                "=COUNTIFS({},\"{w}\",{},\">{n}\")",
-                range(a, r),
-                range(b, r)
-            )
-        }
-        7 => {
-            let (c, sheet, k) = (g.cell(), g.pick(&QUOTED_SHEETS), g.int(2, 6));
-            format!("=IFERROR(VLOOKUP({c},{sheet}!$A:$F,{k},FALSE),\"\")")
-        }
-        8 => {
-            let (a, b) = g.cols2();
-            let r = g.rows();
-            let w = g.pick(&WORDS);
-            format!("=SUMPRODUCT(({}=\"{w}\")*{})", range(a, r), range(b, r))
-        }
-        9 => format!(
-            "=LET(total,SUM({}),tax,total*{}%,total+tax)",
-            g.range(),
-            g.int(5, 25)
-        ),
-        10 => {
-            let (first, last) = g.rows();
-            let col = g.pick(&['B', 'C', 'D']);
-            let w = g.pick(&WORDS);
-            format!("=FILTER(A{first}:F{last},{col}{first}:{col}{last}=\"{w}\",\"None\")")
-        }
-        11 => format!("=TEXTJOIN(\", \",TRUE,UNIQUE({}))", g.range()),
-        12 => format!("=SORT(UNIQUE({}))", g.range()),
-        13 => {
-            let (table, amount, category, values) = g.pick(&TABLES);
-            let w = g.pick(values);
-            format!("=SUMIFS({table}[{amount}],{table}[{category}],\"{w}\")")
-        }
-        14 => {
-            let (a, b) = g.cells2();
-            format!("=ROUND(({a}-{b})/{b}*100,1)&\"%\"")
-        }
-        15 => {
-            let (a, b) = g.cells2();
-            format!("=IF(OR({a}=\"\",{b}=\"\"),\"Missing\",{a}*{b})")
-        }
-        16 => {
-            let c = g.cell();
-            format!("=NETWORKDAYS({c},EOMONTH({c},{}))", g.int(0, 3))
-        }
-        _ => {
-            let r = g.rows();
-            let (a, b) = g.cols2();
-            let mut c = g.col();
-            while c == a || c == b {
-                c = g.col();
-            }
-            let w = g.pick(&WORDS);
-            format!(
-                "=AVERAGEIFS({},{},\"{w}\",{},\"<>\")",
-                range(a, r),
-                range(b, r),
-                range(c, r)
-            )
-        }
-    }
+/// One formula from a template, written on a fresh sheet.
+fn render(t: &Template, rng: &mut Rng) -> Result<String, String> {
+    let data = &*FORMULAS;
+    t.render(rng, &data.lists, &mut Sheet::new(&data.tables))
 }
 
 /// Function names in a formula, in order of first use (`SUM`, `VLOOKUP`, ...).
@@ -424,15 +275,15 @@ pub fn functions(formula: &str) -> Vec<String> {
 
 /// `n` formulas at this level, one per line.
 pub fn formula_drill(level: ExcelLevel, rng: &mut Rng, n: usize) -> Drill {
-    let mut g = Gen { rng };
+    let list = templates(level);
     let mut formulas: Vec<String> = Vec::with_capacity(n);
     let mut guard = 0;
-    while formulas.len() < n && guard < n * 20 {
+    while !list.is_empty() && formulas.len() < n && guard < n * 20 {
         guard += 1;
-        let f = match level {
-            ExcelLevel::Basic => basic(&mut g),
-            ExcelLevel::Intermediate => intermediate(&mut g),
-            ExcelLevel::Advanced => advanced(&mut g),
+        // A template that can't be filled in is skipped (the tests make sure
+        // every built-in one can).
+        let Ok(f) = render(&list[rng.below(list.len())], rng) else {
+            continue;
         };
         let shape = |f: &str| f.split('(').next().unwrap_or("").to_string();
         if formulas.contains(&f) || formulas.last().is_some_and(|l| shape(l) == shape(&f)) {
@@ -501,6 +352,37 @@ mod tests {
                 }
                 assert!(d.focus.starts_with("Functions: ") || level == ExcelLevel::Basic);
             }
+        }
+    }
+
+    #[test]
+    fn every_template_fills_in_for_any_seed() {
+        for level in ExcelLevel::ALL {
+            assert!(templates(level).len() >= 10, "{level:?}");
+            for t in templates(level) {
+                for seed in 0..60 {
+                    let f = render(t, &mut Rng::new(seed)).unwrap();
+                    assert!(well_formed(&f) && f.is_ascii(), "{f} from {}", t.source());
+                }
+            }
+        }
+        // Cells in one formula share a row and use different columns.
+        let t = Template::parse(&TemplateDef::Text(
+            "{cell()} {cell()} {range()} {range()}".into(),
+        ))
+        .unwrap();
+        for seed in 0..50 {
+            let out = render(&t, &mut Rng::new(seed)).unwrap();
+            let v: Vec<&str> = out.split(' ').collect();
+            assert_eq!(v[0][1..], v[1][1..], "{out}");
+            assert_eq!(
+                v[2][1..].split(':').next(),
+                v[3][1..].split(':').next(),
+                "{out}"
+            );
+            let cols: std::collections::BTreeSet<char> =
+                v.iter().map(|x| x.chars().next().unwrap()).collect();
+            assert_eq!(cols.len(), 4, "{out}");
         }
     }
 

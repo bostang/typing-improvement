@@ -1,0 +1,131 @@
+{
+  "about": "HTML/XML snippets for code practice. See ../README.md.",
+  "language": "HTML/XML",
+  "snippets": [
+    {
+      "title": "HTML page",
+      "code": [
+        "<!DOCTYPE html>",
+        "<html lang=\"en\">",
+        "  <head>",
+        "    <meta charset=\"utf-8\">",
+        "    <title>My Notes</title>",
+        "    <link rel=\"stylesheet\" href=\"style.css\">",
+        "  </head>",
+        "  <body>",
+        "    <h1>Today</h1>",
+        "    <p>Three things worth remembering.</p>",
+        "  </body>",
+        "</html>"
+      ]
+    },
+    {
+      "title": "HTML form",
+      "code": [
+        "<form action=\"/signup\" method=\"post\">",
+        "  <label for=\"email\">Email</label>",
+        "  <input id=\"email\" name=\"email\" type=\"email\" required>",
+        "  <label for=\"plan\">Plan</label>",
+        "  <select id=\"plan\" name=\"plan\">",
+        "    <option value=\"free\">Free</option>",
+        "    <option value=\"pro\" selected>Pro</option>",
+        "  </select>",
+        "  <button type=\"submit\">Sign up</button>",
+        "</form>"
+      ]
+    },
+    {
+      "title": "HTML table",
+      "code": [
+        "<table>",
+        "  <thead>",
+        "    <tr><th>Item</th><th>Qty</th><th>Price</th></tr>",
+        "  </thead>",
+        "  <tbody>",
+        "    <tr><td>Notebook</td><td>3</td><td>$4.50</td></tr>",
+        "    <tr><td>Pen</td><td>10</td><td>$1.20</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ]
+    },
+    {
+      "title": "HTML navigation",
+      "code": [
+        "<nav class=\"site-nav\">",
+        "  <ul>",
+        "    <li><a href=\"/\" class=\"active\">Home</a></li>",
+        "    <li><a href=\"/blog\">Blog</a></li>",
+        "    <li><a href=\"/about\">About</a></li>",
+        "    <li><a href=\"mailto:hello@example.com\">Contact</a></li>",
+        "  </ul>",
+        "</nav>"
+      ]
+    },
+    {
+      "title": "HTML article",
+      "code": [
+        "<article class=\"post\">",
+        "  <header>",
+        "    <h2>Five Minutes a Day</h2>",
+        "    <time datetime=\"2026-03-14\">March 14, 2026</time>",
+        "  </header>",
+        "  <p>Short, focused practice beats <em>long</em> sessions.</p>",
+        "  <img src=\"keyboard.jpg\" alt=\"A keyboard\" width=\"600\">",
+        "</article>"
+      ]
+    },
+    {
+      "title": "XML config",
+      "code": [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+        "<config version=\"2\">",
+        "  <database host=\"localhost\" port=\"5432\">",
+        "    <name>inventory</name>",
+        "    <pool min=\"2\" max=\"10\"/>",
+        "  </database>",
+        "  <logging level=\"info\" file=\"logs/app.log\"/>",
+        "</config>"
+      ]
+    },
+    {
+      "title": "XML catalog",
+      "code": [
+        "<catalog>",
+        "  <book id=\"bk101\" available=\"true\">",
+        "    <title>Practical Typing</title>",
+        "    <author>J. Rivera</author>",
+        "    <price currency=\"USD\">24.95</price>",
+        "  </book>",
+        "  <book id=\"bk102\" available=\"false\">",
+        "    <title>Spreadsheet Basics</title>",
+        "    <author>M. Chen</author>",
+        "    <price currency=\"USD\">19.50</price>",
+        "  </book>",
+        "</catalog>"
+      ]
+    },
+    {
+      "title": "Maven dependency",
+      "code": [
+        "<dependencies>",
+        "  <dependency>",
+        "    <groupId>org.junit.jupiter</groupId>",
+        "    <artifactId>junit-jupiter</artifactId>",
+        "    <version>5.10.2</version>",
+        "    <scope>test</scope>",
+        "  </dependency>",
+        "</dependencies>"
+      ]
+    },
+    {
+      "title": "SVG icon",
+      "code": [
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">",
+        "  <circle cx=\"50\" cy=\"50\" r=\"40\" fill=\"#2a78d6\"/>",
+        "  <rect x=\"30\" y=\"30\" width=\"40\" height=\"40\" fill=\"white\"/>",
+        "  <text x=\"50\" y=\"56\" text-anchor=\"middle\">Hi</text>",
+        "</svg>"
+      ]
+    }
+  ]
+}

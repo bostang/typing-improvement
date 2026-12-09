@@ -1,0 +1,127 @@
+{
+  "about": "Java snippets for code practice. See ../README.md.",
+  "language": "Java",
+  "snippets": [
+    {
+      "title": "Hello, names",
+      "code": [
+        "public class Greeter {",
+        "    public static void main(String[] args) {",
+        "        String[] names = {\"Ada\", \"Linus\", \"Grace\"};",
+        "        for (String name : names) {",
+        "            System.out.println(\"Hello, \" + name + \"!\");",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "title": "Binary search",
+      "code": [
+        "static int binarySearch(int[] items, int target) {",
+        "    int lo = 0, hi = items.length - 1;",
+        "    while (lo <= hi) {",
+        "        int mid = (lo + hi) >>> 1;",
+        "        if (items[mid] == target) return mid;",
+        "        if (items[mid] < target) lo = mid + 1;",
+        "        else hi = mid - 1;",
+        "    }",
+        "    return -1;",
+        "}"
+      ]
+    },
+    {
+      "title": "Records and streams",
+      "code": [
+        "record Order(String id, String region, double amount) {}",
+        "",
+        "Map<String, Double> totals = orders.stream()",
+        "    .filter(o -> o.amount() > 0)",
+        "    .collect(Collectors.groupingBy(",
+        "        Order::region,",
+        "        Collectors.summingDouble(Order::amount)));"
+      ]
+    },
+    {
+      "title": "Bank account class",
+      "code": [
+        "public class BankAccount {",
+        "    private final String owner;",
+        "    private double balance;",
+        "",
+        "    public BankAccount(String owner, double balance) {",
+        "        this.owner = owner;",
+        "        this.balance = balance;",
+        "    }",
+        "",
+        "    public void deposit(double amount) {",
+        "        if (amount <= 0) {",
+        "            throw new IllegalArgumentException(\"Bad amount\");",
+        "        }",
+        "        balance += amount;",
+        "    }",
+        "}"
+      ]
+    },
+    {
+      "title": "Reading a file",
+      "code": [
+        "List<String> readLines(Path path) throws IOException {",
+        "    List<String> lines = new ArrayList<>();",
+        "    try (BufferedReader in = Files.newBufferedReader(path)) {",
+        "        String line;",
+        "        while ((line = in.readLine()) != null) {",
+        "            if (!line.isBlank()) {",
+        "                lines.add(line.trim());",
+        "            }",
+        "        }",
+        "    }",
+        "    return lines;",
+        "}"
+      ]
+    },
+    {
+      "title": "Counting words",
+      "code": [
+        "Map<String, Integer> countWords(String text) {",
+        "    Map<String, Integer> counts = new HashMap<>();",
+        "    for (String word : text.toLowerCase().split(\"\\\\W+\")) {",
+        "        if (word.isEmpty()) continue;",
+        "        counts.merge(word, 1, Integer::sum);",
+        "    }",
+        "    return counts;",
+        "}"
+      ]
+    },
+    {
+      "title": "Interfaces",
+      "code": [
+        "interface Shape {",
+        "    double area();",
+        "}",
+        "",
+        "record Circle(double r) implements Shape {",
+        "    public double area() { return Math.PI * r * r; }",
+        "}",
+        "",
+        "record Rect(double w, double h) implements Shape {",
+        "    public double area() { return w * h; }",
+        "}"
+      ]
+    },
+    {
+      "title": "Switch expression",
+      "code": [
+        "enum Level { LOW, MEDIUM, HIGH }",
+        "",
+        "String describe(Level level) {",
+        "    return switch (level) {",
+        "        case LOW -> \"All good\";",
+        "        case MEDIUM -> \"Keep an eye on it\";",
+        "        case HIGH -> \"Act now\";",
+        "    };",
+        "}"
+      ]
+    }
+  ]
+}

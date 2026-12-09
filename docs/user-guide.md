@@ -8,7 +8,7 @@ The header has four pages (**Practice**, **Insights**, **Library**, **Settings**
 
 ## Practice
 
-Pick something to type from one of the tabs, then just start typing. The timer starts with your first key. The first four tabs are prose; the last four practise other kinds of typing.
+Pick something to type from one of the tabs, then just start typing. The timer starts with your first key. The first four tabs are prose; the next four practise other kinds of typing, and **♾️ Endless** keeps going until you stop.
 
 | Tab | What it gives you |
 |---|---|
@@ -20,6 +20,9 @@ Pick something to type from one of the tabs, then just start typing. The timer s
 | **💻 Code** | Short, real snippets in **Java**, **C++**, **Python**, **Rust** or **HTML/XML**. Press Enter at the end of each line; the indentation of the next line is filled in for you, as in an editor. **Paste your own code** practises any snippet you like. |
 | **🔢 Numbers** | **In sentences** (times, prices, dates, phone numbers), **Digit groups** (more of the digits you miss or hesitate on) or **Data entry** (dates, IDs, amounts and percentages, one record per line). The length follows **Words per drill**. |
 | **📄 Paragraphs** | **Everyday documents** (emails, notes, lists, recipes, a story, a poem) laid out in lines and paragraphs, or a **Line-break drill** of common words in short lines. Press Enter at every line break, twice between paragraphs. |
+| **♾️ Endless** | Text that never runs out, for building endurance or typing while you listen to a podcast: **Common words** (lower case, little to think about), **Weak keys** (words built around the keys you miss or hesitate on) or **Documents** (one after another, with Enter). See [Endless practice](#endless-practice). |
+
+The words, documents and code snippets, and the templates that make Excel formulas and numbers, are JSON files in `crates/core/templates/`. Its [README](../crates/core/templates/README.md) explains how to add your own.
 
 **Target my weak spots** (on the passage tab) asks the AI to work your weakest keys, tricky letter pairs, problem words and a few word-bank words into the passage. The line under it shows what it will target.
 
@@ -27,7 +30,7 @@ Pick something to type from one of the tabs, then just start typing. The timer s
 
 - **Stop on mistakes** (the default): the cursor only moves when you press the right key. This builds accuracy and gives the cleanest data about each key.
 - **Keep going** (choose it in Settings): wrong characters are accepted and shown in red. Fix them with **Backspace**; **Ctrl+Backspace** deletes a whole word.
-- **Esc** restarts the current text, during typing or on the results screen.
+- **Esc** restarts the current text, during typing or on the results screen. In endless practice it stops the session instead.
 - **Enter** types a line break wherever the text shows **↵** (only texts with line breaks use it). In code, the next line's indentation is filled in for you; with **Keep going**, **Backspace** at the start of a line removes that indentation together with the line break.
 - Words from code, formulas and bare numbers don't count as problem words, so they never end up in your drills or AI passages. The keys you miss (brackets, `=`, `$`, Enter and so on) still count.
 - Live speed shows while you type, unless you turn it off in Settings.
@@ -42,6 +45,18 @@ After each text you see your speed (with a badge for a new personal best), accur
 - **☆ Save** keeps an AI passage in your library.
 - AI passages end with a one-line takeaway and, where it applies, the source the idea comes from.
 - **Words to work on** lists the words you mistyped (✗) or typed slowly (◷) in this run. Press **+** to keep one in your word bank.
+
+### Endless practice
+
+Endless practice is for long sessions: the text keeps coming for as long as you type.
+
+- The big clock shows your **typing time**; it moves as you type. Stop for more than 5 seconds and it says *paused*: that whole break is left out, so a sip of coffee or a gripping moment in the podcast doesn't count against you. The time spent in breaks shows next to it.
+- **wpm now** is your speed over the last minute of typing; **average** is your speed over the whole session. Below the text, a small chart builds up your speed through the session, one point for every stretch of typing.
+- Press **Stop** or **Esc** when you're done. The session ends at your last whole word.
+
+The results add an **Endurance** card: whether you slowed down, held steady or sped up, your speed and accuracy in the first and last fifth of the session, your fastest stretch, and how long you kept up at least 90% of your opening pace. The chart shows your speed in each stretch of typing (15 seconds each in a short session, up to 10 minutes in a very long one) against a dashed line at your opening pace. Type for at least a minute to get the card.
+
+Endless sessions count like any other: they appear in your history and update your weak keys and problem words.
 
 ## Insights
 
