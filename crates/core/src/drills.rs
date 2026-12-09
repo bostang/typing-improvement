@@ -2,8 +2,8 @@
 //!
 //! The weak-key drill scores every word in the built-in dictionary by how many of
 //! your weak letters and letter pairs it contains, samples from the best matches,
-//! mixes in your problem words, and adds the punctuation, digits or capitals you
-//! struggle with.
+//! mixes in your problem words, and adds the punctuation, digits, brackets,
+//! capitals or line breaks (Enter) you struggle with.
 
 use std::collections::BTreeMap;
 
@@ -190,7 +190,30 @@ pub fn build_text(t: &Targets, rng: &mut Rng, n_words: usize) -> String {
         out.push(w);
     }
     decorate(&mut out, t, rng);
+    if t.symbols.contains(&'\n') {
+        return in_lines(&out, rng);
+    }
     out.join(" ")
+}
+
+/// Join words into short lines (4 to 8 words), for when Enter is a weak key.
+fn in_lines(words: &[String], rng: &mut Rng) -> String {
+    let mut text = String::new();
+    let (mut on_line, mut line_len) = (0, 4 + rng.below(5));
+    for (i, w) in words.iter().enumerate() {
+        if i > 0 {
+            if on_line >= line_len {
+                text.push('\n');
+                on_line = 0;
+                line_len = 4 + rng.below(5);
+            } else {
+                text.push(' ');
+            }
+        }
+        text.push_str(w);
+        on_line += 1;
+    }
+    text
 }
 
 fn capitalize(w: &str) -> String {
@@ -255,6 +278,25 @@ fn decorate(words: &mut Vec<String>, t: &Targets, rng: &mut Rng) {
         for w in words.iter_mut() {
             if rng.chance(0.08) {
                 *w = format!("({w})");
+            }
+        }
+    }
+    if has('[') || has(']') {
+        for w in words.iter_mut() {
+            if rng.chance(0.12) {
+                *w = if rng.chance(0.5) {
+                    format!("[{w}]")
+                } else {
+                    format!("{{{w}}}")
+                };
+            }
+        }
+    }
+    if has('=') {
+        const OPS: [&str; 5] = ["=", "==", "+=", "+", "=>"];
+        for i in (1..words.len()).rev() {
+            if rng.chance(0.1) {
+                words.insert(i, OPS[rng.below(OPS.len())].to_string());
             }
         }
     }
@@ -423,6 +465,22 @@ mod tests {
         assert!(text.contains('5'), "{text}");
         assert!(text.chars().next().unwrap().is_ascii_uppercase(), "{text}");
         assert!(text.chars().all(|c| c.is_ascii() && c != '\n'));
+    }
+
+    #[test]
+    fn enter_and_code_symbols_are_added() {
+        let mut rng = Rng::new(11);
+        let t = Targets {
+            letters: vec![('t', 1.0)],
+            symbols: vec!['\n', '[', '='],
+            ..Default::default()
+        };
+        let text = build_text(&t, &mut rng, 80);
+        assert!(text.contains('\n'), "{text}");
+        assert!(text.contains('[') || text.contains('{'), "{text}");
+        assert!(text.contains('='), "{text}");
+        assert!(text.lines().all(|l| l.split(' ').count() <= 16), "{text}");
+        assert_eq!(t.describe(), "keys t · symbols Enter [ =");
     }
 
     #[test]

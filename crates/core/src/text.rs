@@ -1,5 +1,8 @@
-//! Text normalisation: turn whatever Claude (or the user) produced into a single line
-//! of characters that can be typed on a standard US keyboard.
+//! Text normalisation: turn whatever Claude (or the user) produced into characters
+//! that can be typed on a standard US keyboard: a single line for prose, or lines
+//! (typed with Enter) for code, formulas and multi-line practice.
+
+use serde::{Deserialize, Serialize};
 
 /// Map a non-ASCII character to typeable ASCII, or `None` to drop it.
 fn fold(c: char) -> Option<&'static str> {
@@ -79,12 +82,130 @@ pub fn normalize(input: &str) -> String {
     out
 }
 
-/// Character-index ranges `[start, end)` of the space-separated words in `chars`.
+/// How [`normalize_lines`] treats the inside of each line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineMode {
+    /// Each line is normalised like prose: trimmed, runs of spaces collapsed.
+    Prose,
+    /// Indentation and inner spacing are kept: tabs become spaces (4-column tab
+    /// stops), the indentation every line shares is removed and trailing spaces
+    /// are dropped.
+    Code,
+}
+
+/// Fold one line of code to typeable ASCII, keeping its spacing.
+fn fold_code_line(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    for c in line.chars() {
+        if c == '\t' {
+            let col = out.chars().count();
+            out.push_str(&" ".repeat(4 - col % 4));
+        } else if c.is_ascii() {
+            if c.is_ascii_whitespace() {
+                out.push(' ');
+            } else if !c.is_ascii_control() {
+                out.push(c);
+            }
+        } else if let Some(s) = fold(c) {
+            out.push_str(s);
+        } else if c.is_whitespace() {
+            out.push(' ');
+        }
+    }
+    out.truncate(out.trim_end_matches(' ').len());
+    out
+}
+
+/// Normalise text but keep its line breaks, for practice that includes Enter.
+/// Line endings become `\n`, runs of blank lines shrink to one, and blank lines at
+/// the start and end are dropped.
+pub fn normalize_lines(input: &str, mode: LineMode) -> String {
+    let input = input.replace("\r\n", "\n").replace('\r', "\n");
+    let mut lines: Vec<String> = input
+        .split('\n')
+        .map(|l| match mode {
+            LineMode::Prose => normalize(l),
+            LineMode::Code => fold_code_line(l),
+        })
+        .collect();
+    if mode == LineMode::Code {
+        let indent = lines
+            .iter()
+            .filter(|l| !l.is_empty())
+            .map(|l| l.len() - l.trim_start_matches(' ').len())
+            .min()
+            .unwrap_or(0);
+        for l in lines.iter_mut().filter(|l| !l.is_empty()) {
+            l.drain(..indent);
+        }
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut blank_before = false;
+    for line in lines {
+        if line.is_empty() {
+            blank_before = !out.is_empty();
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str(if blank_before { "\n\n" } else { "\n" });
+        }
+        blank_before = false;
+        out.push_str(&line);
+    }
+    out
+}
+
+/// What kind of text is being typed. It decides how the text is shown and which of
+/// its words count towards your problem words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextStyle {
+    #[default]
+    Prose,
+    /// Program code: shown smaller, in lines; its tokens are not words.
+    Code,
+    /// Spreadsheet formulas, one per line.
+    Formulas,
+    /// Text built around numbers.
+    Numbers,
+}
+
+impl TextStyle {
+    /// The style of a saved passage, from its category.
+    pub fn of_category(category: &str) -> TextStyle {
+        match category {
+            "code" => TextStyle::Code,
+            "excel" => TextStyle::Formulas,
+            "numbers" => TextStyle::Numbers,
+            _ => TextStyle::Prose,
+        }
+    }
+
+    /// Whether a (cleaned) word from this kind of text should count towards your
+    /// problem words. Code tokens, formulas and bare numbers would crowd out the
+    /// real words you want to practise.
+    pub fn keeps_word(self, w: &str) -> bool {
+        match self {
+            TextStyle::Prose => true,
+            TextStyle::Code | TextStyle::Formulas => false,
+            TextStyle::Numbers => {
+                w.chars().any(|c| c.is_ascii_alphabetic()) && !w.chars().any(|c| c.is_ascii_digit())
+            }
+        }
+    }
+
+    /// Shown in a smaller font with more lines in view.
+    pub fn is_code_like(self) -> bool {
+        matches!(self, TextStyle::Code | TextStyle::Formulas)
+    }
+}
+
+/// Character-index ranges `[start, end)` of the words in `chars` (separated by
+/// spaces or line breaks).
 pub fn word_spans(chars: &[char]) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut start = None;
     for (i, &c) in chars.iter().enumerate() {
-        match (c == ' ', start) {
+        match (c.is_whitespace(), start) {
             (false, None) => start = Some(i),
             (true, Some(s)) => {
                 spans.push((s, i));
@@ -134,6 +255,49 @@ mod tests {
     fn word_spans_split_on_spaces() {
         let chars: Vec<char> = "ab cd  e".chars().collect();
         assert_eq!(word_spans(&chars), vec![(0, 2), (3, 5), (7, 8)]);
+        let lines: Vec<char> = "ab\n  cd".chars().collect();
+        assert_eq!(word_spans(&lines), vec![(0, 2), (5, 7)]);
+    }
+
+    #[test]
+    fn prose_lines_keep_breaks_and_one_blank_line() {
+        let s = "\n\n  Hi  Sam,\r\n\r\n\r\n\u{201C}Thanks\u{201D}\tfor  it.\nBest,\n  \n";
+        assert_eq!(
+            normalize_lines(s, LineMode::Prose),
+            "Hi Sam,\n\n\"Thanks\" for it.\nBest,"
+        );
+    }
+
+    #[test]
+    fn code_lines_keep_indentation_and_drop_the_shared_part() {
+        let s = "    def f(x):\n\treturn  x  # tab\n\n\n        \n    print(f(1))   \n";
+        assert_eq!(
+            normalize_lines(s, LineMode::Code),
+            "def f(x):\nreturn  x  # tab\n\nprint(f(1))"
+        );
+        let nested = "  if a:\n      b()\n  c()";
+        assert_eq!(
+            normalize_lines(nested, LineMode::Code),
+            "if a:\n    b()\nc()"
+        );
+        // Tabs expand to the next 4-column stop.
+        assert_eq!(normalize_lines("x\ta\n\tb", LineMode::Code), "x   a\n    b");
+        // Already normalised text is unchanged.
+        let code = "fn main() {\n    println!(\"hi\");\n}";
+        assert_eq!(normalize_lines(code, LineMode::Code), code);
+    }
+
+    #[test]
+    fn text_styles_decide_which_words_count() {
+        assert!(TextStyle::Prose.keeps_word("anything"));
+        assert!(!TextStyle::Code.keeps_word("println"));
+        assert!(!TextStyle::Formulas.keeps_word("vlookup"));
+        assert!(TextStyle::Numbers.keeps_word("invoice"));
+        assert!(!TextStyle::Numbers.keeps_word("4821"));
+        assert!(!TextStyle::Numbers.keeps_word("inv-4821"));
+        assert_eq!(TextStyle::of_category("code"), TextStyle::Code);
+        assert_eq!(TextStyle::of_category("excel"), TextStyle::Formulas);
+        assert_eq!(TextStyle::of_category("stoicism"), TextStyle::Prose);
     }
 
     #[test]

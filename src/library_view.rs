@@ -2,7 +2,7 @@
 
 use leptos::prelude::*;
 use typing_core::library::SavedPassage;
-use typing_core::text::word_count;
+use typing_core::text::{word_count, TextStyle};
 
 use crate::state::{category_label, fmt_date, AppState, DrillKind, SourceTab, ToastKind, View};
 
@@ -226,6 +226,8 @@ fn PassageCard(passage: SavedPassage, expanded: RwSignal<Option<String>>) -> imp
     );
     let source =
         (!p.source.is_empty() && p.source != "Original").then(|| format!("— {}", p.source));
+    // Code and formulas have no words worth banking.
+    let has_words = !TextStyle::of_category(&p.category).is_code_like();
     let takeaway = (!p.takeaway.is_empty()).then(|| p.takeaway.clone());
     let text = p.text.clone();
 
@@ -252,7 +254,9 @@ fn PassageCard(passage: SavedPassage, expanded: RwSignal<Option<String>>) -> imp
             <Show when=is_open>
                 <p class="passage-full">{text.clone()}</p>
                 <div class="row wrap">
-                    <button class="btn small ghost" on:click=add_words.clone()>"Add its long words to word bank"</button>
+                    {has_words.then(|| view! {
+                        <button class="btn small ghost" on:click=add_words.clone()>"Add its long words to word bank"</button>
+                    })}
                     <button class="btn small ghost danger" on:click=delete.clone()>"Delete passage"</button>
                 </div>
             </Show>

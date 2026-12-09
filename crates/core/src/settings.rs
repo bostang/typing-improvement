@@ -2,7 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::code::Language;
 use crate::engine::ErrorMode;
+use crate::excel::ExcelLevel;
+use crate::numbers::NumberStyle;
+use crate::paragraphs::ParagraphStyle;
 use crate::pricing::{model_info, Provider};
 use crate::prompt::{self, EFFORTS, MAX_TOPIC_CHARS};
 
@@ -97,9 +101,14 @@ pub struct Settings {
     pub difficulty: Difficulty,
     /// Ask the AI to weave your weak keys and problem words into passages.
     pub target_weak: bool,
-    /// Words per offline drill.
+    /// Words per offline drill (also the length of number and line-break practice).
     pub drill_words: usize,
     pub show_live_wpm: bool,
+    /// Code practice language.
+    pub code_language: Language,
+    pub excel_level: ExcelLevel,
+    pub number_style: NumberStyle,
+    pub paragraph_style: ParagraphStyle,
 }
 
 impl Default for Settings {
@@ -118,6 +127,10 @@ impl Default for Settings {
             target_weak: false,
             drill_words: 40,
             show_live_wpm: true,
+            code_language: Language::default(),
+            excel_level: ExcelLevel::default(),
+            number_style: NumberStyle::default(),
+            paragraph_style: ParagraphStyle::default(),
         }
     }
 }
@@ -179,6 +192,9 @@ mod tests {
         assert_eq!(s.drill_words, MAX_DRILL_WORDS);
         // Saved before Gemini existed: Claude stays the writer.
         assert_eq!(s.provider, Provider::Claude);
+        // Saved before code, Excel, number and line practice existed.
+        assert_eq!(s.code_language, Language::Python);
+        assert_eq!(s.excel_level, ExcelLevel::Intermediate);
         assert_eq!(s.gemini_model, "gemini-4-hydrogen");
         let mut good = Settings {
             model: "claude-haiku-5-5".into(),
@@ -212,5 +228,13 @@ mod tests {
         assert_eq!(mixed.gemini_model, "gemini-4-hydrogen");
         let json = serde_json::to_string(&mixed).unwrap();
         assert!(json.contains("\"provider\":\"Claude\""), "{json}");
+        let practice = Settings {
+            code_language: Language::Rust,
+            number_style: NumberStyle::Records,
+            ..Settings::default()
+        };
+        let back: Settings =
+            serde_json::from_str(&serde_json::to_string(&practice).unwrap()).unwrap();
+        assert_eq!(back, practice);
     }
 }

@@ -359,17 +359,19 @@ fn char_group(c: char) -> Option<usize> {
         'A'..='Z' => Some(1),
         '0'..='9' => Some(2),
         ' ' => Some(4),
+        '\n' => Some(5),
         c if c.is_ascii_punctuation() => Some(3),
         _ => None,
     }
 }
 
-const GROUP_NAMES: [&str; 5] = [
+const GROUP_NAMES: [&str; 6] = [
     "Lowercase letters",
     "Capital letters",
     "Digits",
     "Punctuation and symbols",
     "Space bar",
+    "Enter",
 ];
 
 fn agg_bar(label: &str, a: &Agg) -> Bar {
@@ -429,7 +431,7 @@ fn KeyboardPanel() -> impl IntoView {
     };
     let groups = move || {
         let bars: Vec<Bar> = state.profile.with(|p| {
-            let mut g: [Agg; 5] = Default::default();
+            let mut g: [Agg; 6] = Default::default();
             for (k, a) in &p.keys {
                 if let Some(i) = k.chars().next().and_then(char_group) {
                     g[i].merge(a);
