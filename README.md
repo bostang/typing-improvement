@@ -5,7 +5,8 @@ A typing trainer written in Rust. The app runs in the browser as WebAssembly, an
 - **Analyses every keystroke.** It tracks speed, accuracy and consistency, plus per-key and per-letter-pair mistakes and hesitation, the keys you hit by mistake (for example `r` when you meant `e`), and the words you miss or slow down on.
 - **Trains your weak spots.** Free drills are built from your weakest keys, letter pairs and problem words, and a "Practise my mistakes" drill appears after every run.
 - **Gives you something worth reading.** Claude or Gemini (your choice) writes short passages in 15 categories (self-improvement, book insights, stoicism, history, science and more) or on your own topic. Each passage ends with a one-line takeaway, and it can weave your weak keys and word-bank words into the text.
-- **Practises more than prose.** Excel formulas typed one per line, code snippets in Java, C++, Python, Rust and HTML/XML (indentation filled in after Enter, like an editor), numbers in sentences, digit groups and data-entry records, and multi-line documents where you press Enter at every line break.
+- **Practises more than prose.** Excel formulas typed one per line, code snippets in Java, C++, Python, Rust and HTML/XML (indentation filled in after Enter, like an editor), numbers in sentences, digit groups and data-entry records, and multi-line documents where you press Enter at every line break. All of this content lives in editable JSON files in [`crates/core/templates/`](crates/core/templates/README.md).
+- **Builds endurance.** Endless practice keeps the text coming until you stop, so you can type for as long as you like, for example while you listen to a podcast. It shows how long you've been typing (breaks don't count), and afterwards how your speed held up: your opening and closing pace, your fastest stretch and how long you kept up your opening pace.
 - **Lets you keep what you like.** Save passages and individual words to a library to practise later.
 - **Shows your progress.** The Insights page has speed and accuracy over time, a keyboard heatmap, mistakes per finger and per character type, and recent sessions.
 
@@ -207,19 +208,24 @@ Look at the toast after each generation. For Claude it says either "Prompt cache
 - **Analysis** (`analysis.rs`) uses only first attempts for per-key error rates. It ignores the time to recover after a mistake, and pauses longer than 1.5 s, when measuring speed. Consistency comes from how steady your per-second speed is.
 - **Profile** (`profile.rs`) merges sessions with exponential decay, so recent typing counts most: keys have a half-life of about 3,000 characters and words about 12,000. A key or letter pair counts as weak only when it is clearly worse than your own average, either a clearly higher mistake rate or more than 15-20% slower. Error rates are smoothed so a single slip on a rarely-typed key doesn't dominate. The server runs the same code when it saves a session, so the browser and the database always agree.
 - **Drills** (`drills.rs`) pick real English words rich in your weak letters and pairs. They mix in your problem words, and add capitals, punctuation or digits when those are what trips you up.
+- **Endless practice** (`endless.rs`, `endurance.rs`) adds text a piece at a time while you type. A gap of more than 5 seconds between key presses is a break and is left out of the time. When you stop, the session ends at your last whole word, and its typing time is cut into equal windows (15 seconds to 10 minutes, depending on the length) to show whether you slow down as you tire.
 
 ## Project layout
 
 ```
 crates/core/     pure Rust shared by the browser and the server, unit-tested natively
-  engine.rs       keystroke state machine
+  engine.rs       keystroke state machine (including endless sessions)
   analysis.rs     per-session statistics
+  endurance.rs    how speed holds up over a long session
+  endless.rs      endless practice text, a piece at a time
   profile.rs      long-term weighted skill profile and weakness ranking
   drills.rs       offline drill generator
   excel.rs        Excel formula practice (random cells, ranges and criteria)
   code.rs         code snippets in Java, C++, Python, Rust and HTML/XML
   numbers.rs      number practice: sentences, digit groups, data-entry records
   paragraphs.rs   multi-line documents and the line-break drill
+  template.rs     fills in the formula and number templates
+  templates/      word lists, documents, code snippets, and Excel and number templates (JSON)
   prompt.rs       shared instructions, Claude request (cache-friendly layout) and response parsing
   gemini.rs       Gemini request (with the extra examples for caching) and response parsing
   pricing.rs      providers, model prices, token cost and cache savings
@@ -241,6 +247,7 @@ src/             Leptos (client-side) web app
   account.rs      sign-in page, account settings, moving old browser data
   state.rs        app state and actions
   practice.rs     typing view and results
+  endless_view.rs endless typing area and the endurance card
   insights.rs     progress, focus list, heatmap
   charts.rs       line chart, bars, keyboard heatmap
   library_view.rs, settings_view.rs, storage.rs

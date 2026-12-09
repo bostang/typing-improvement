@@ -8,6 +8,12 @@
 //! Texts may contain line breaks (`'\n'`, typed with Enter). Like a code editor, the
 //! engine fills in each line's indentation by itself, so after Enter the cursor jumps
 //! to the first character to type. Those filled-in spaces never count as typed.
+//!
+//! An endless session ([`Session::endless`]) has no end: the app adds text as you
+//! go ([`Session::extend`]) until you stop ([`Session::stop`]). Its clock runs on
+//! your key presses, and a gap of more than [`ENDLESS_IDLE_MS`] between them is a
+//! break that is left out, so its times and speeds are about the time you spent
+//! typing.
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +27,10 @@ pub enum ErrorMode {
     /// Wrong characters are accepted (shown in red) and can be fixed with Backspace.
     Free,
 }
+
+/// In an endless session, a gap longer than this between key presses is a break:
+/// none of it counts as typing time.
+pub const ENDLESS_IDLE_MS: f64 = 5000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CharState {
@@ -44,7 +54,8 @@ pub struct Keystroke {
     pub pos: usize,
     pub expected: char,
     pub typed: char,
-    /// Milliseconds since the first keystroke of the session.
+    /// Milliseconds since the first keystroke of the session (not counting
+    /// breaks, in an endless session).
     pub t_ms: f64,
     /// Milliseconds since the previous key press (`None` for the very first).
     pub dt_ms: Option<f64>,
@@ -119,6 +130,12 @@ pub struct Session {
     last_was_error: bool,
     keystrokes: Vec<Keystroke>,
     backspaces: u32,
+    /// Endless practice: reaching the end of the text doesn't finish the session.
+    open_ended: bool,
+    /// A gap between key presses longer than this is a break.
+    idle_ms: Option<f64>,
+    /// Time spent in breaks.
+    paused_ms: f64,
 }
 
 impl Session {
@@ -145,10 +162,124 @@ impl Session {
             last_was_error: false,
             keystrokes: Vec::new(),
             backspaces: 0,
+            open_ended: false,
+            idle_ms: None,
+            paused_ms: 0.0,
         };
         // A first line that starts indented begins after its indentation.
         s.skip_auto(&mut Vec::new());
         s
+    }
+
+    /// A session that goes on until you stop it. Add text with [`Session::extend`]
+    /// before the cursor reaches the end; key presses past the end are ignored.
+    pub fn endless(text: &str, mode: ErrorMode) -> Self {
+        Session {
+            open_ended: true,
+            idle_ms: Some(ENDLESS_IDLE_MS),
+            ..Session::new(text, mode)
+        }
+    }
+
+    pub fn is_endless(&self) -> bool {
+        self.open_ended
+    }
+
+    /// Characters left after the cursor.
+    pub fn remaining(&self) -> usize {
+        self.target.len() - self.cursor
+    }
+
+    /// Add text at the end of an endless session. Text that continues a line
+    /// should start with its separator (a space, or a line break).
+    pub fn extend(&mut self, more: &str) {
+        if !self.open_ended || self.is_finished() || more.is_empty() {
+            return;
+        }
+        let old_len = self.target.len();
+        self.target.extend(more.chars());
+        let n = self.target.len();
+        self.states.resize(n, CharState::Pending);
+        self.typed.resize(n, None);
+        self.ever_wrong.resize(n, false);
+        self.attempted.resize(n, false);
+        // Indentation in the new text; the old text keeps what it had.
+        let auto = auto_indent(&self.target);
+        self.auto.extend_from_slice(&auto[old_len..]);
+        self.auto_count += auto[old_len..].iter().filter(|a| **a).count();
+        if self.cursor >= old_len {
+            self.skip_auto(&mut Vec::new());
+        }
+    }
+
+    /// End an endless session where you are. A word you are in the middle of is
+    /// left out, with the text after it, so the session ends with your last whole
+    /// word, at the time you typed it. Returns `false` (and changes nothing) when
+    /// there's nothing to keep, e.g. if you stop during the first word.
+    pub fn stop(&mut self) -> bool {
+        if !self.open_ended || self.is_finished() {
+            return false;
+        }
+        let mut end = self.cursor;
+        let mid_word = |i: usize| {
+            i > 0
+                && i < self.target.len()
+                && !self.target[i - 1].is_whitespace()
+                && !self.target[i].is_whitespace()
+        };
+        if mid_word(end) {
+            while end > 0 && !self.target[end - 1].is_whitespace() {
+                end -= 1;
+            }
+        }
+        let last_kept = self.keystrokes.iter().rev().find(|k| k.pos < end);
+        let (Some(start), Some(last_t)) = (self.start_ms, last_kept.map(|k| k.t_ms)) else {
+            return false;
+        };
+        self.keystrokes.retain(|k| k.pos < end);
+        for v in [&mut self.ever_wrong, &mut self.attempted] {
+            v.truncate(end);
+        }
+        self.target.truncate(end);
+        self.states.truncate(end);
+        self.typed.truncate(end);
+        self.auto.truncate(end);
+        self.auto_count = self.auto.iter().filter(|a| **a).count();
+        self.correct_in_place = (0..end)
+            .filter(|&i| !self.auto[i] && self.states[i].is_ok())
+            .count();
+        self.error_count = self.keystrokes.iter().filter(|k| !k.correct).count() as u32;
+        self.cursor = end;
+        // Key press times already leave out breaks, so the session now runs from
+        // its first key press to the last one kept.
+        self.paused_ms = 0.0;
+        self.end_ms = Some(start + last_t);
+        self.last_ms = self.end_ms;
+        true
+    }
+
+    /// You're taking a break: an endless session with no key press for a while.
+    pub fn is_idle(&self, now: f64) -> bool {
+        self.end_ms.is_none()
+            && matches!((self.idle_ms, self.last_ms), (Some(idle), Some(last)) if now - last > idle)
+    }
+
+    /// Net words per minute over the last `window_ms` of typing time (or all of
+    /// it, if shorter). `None` before the first few seconds.
+    pub fn recent_wpm(&self, now: f64, window_ms: f64) -> Option<f64> {
+        let elapsed = self.elapsed_ms(now);
+        if elapsed < 5000.0 {
+            return None;
+        }
+        let from = (elapsed - window_ms).max(0.0);
+        let correct = self
+            .keystrokes
+            .iter()
+            .rev()
+            .take_while(|k| k.t_ms > from)
+            .filter(|k| k.correct)
+            .count();
+        Some(correct as f64 / 5.0 / ((elapsed - from) / 60_000.0))
     }
 
     pub fn target(&self) -> &[char] {
@@ -203,18 +334,56 @@ impl Session {
         self.end_ms.is_some()
     }
 
-    /// Duration from the first keystroke to the last (or to the finish).
+    /// Duration from the first keystroke to the last (or to the finish), not
+    /// counting breaks.
     pub fn duration_ms(&self) -> f64 {
         match (self.start_ms, self.end_ms.or(self.last_ms)) {
-            (Some(s), Some(e)) => (e - s).max(1.0),
+            (Some(s), Some(e)) => (e - s - self.paused_ms).max(1.0),
             _ => 0.0,
         }
     }
 
+    /// Time since the first keystroke. In an endless session it's typing time up
+    /// to your last key press, without breaks: the clock moves as you type and
+    /// stands still while you don't.
     pub fn elapsed_ms(&self, now: f64) -> f64 {
+        let Some(s) = self.start_ms else {
+            return 0.0;
+        };
+        let end = match (self.end_ms, self.idle_ms, self.last_ms) {
+            (Some(e), _, _) => e,
+            (None, Some(_), Some(last)) => last,
+            _ => now,
+        };
+        (end - s - self.paused_ms).max(0.0)
+    }
+
+    /// Time spent in breaks so far, including the one you may be taking now
+    /// (endless sessions).
+    pub fn break_ms(&self, now: f64) -> f64 {
+        let current = match self.last_ms {
+            Some(last) if self.is_idle(now) => now - last,
+            _ => 0.0,
+        };
+        self.paused_ms + current
+    }
+
+    /// Time since the first keystroke, breaks included (up to the last key press,
+    /// once finished).
+    pub fn since_start_ms(&self, now: f64) -> f64 {
         match self.start_ms {
             None => 0.0,
             Some(s) => (self.end_ms.unwrap_or(now) - s).max(0.0),
+        }
+    }
+
+    /// A gap longer than the idle limit is a break, left out of the time
+    /// (endless sessions).
+    fn pause_for_break(&mut self, now: f64) {
+        if let (Some(idle), Some(last)) = (self.idle_ms, self.last_ms) {
+            if now - last > idle {
+                self.paused_ms += now - last;
+            }
         }
     }
 
@@ -243,10 +412,11 @@ impl Session {
 
     /// Feed one printable character.
     pub fn type_char(&mut self, c: char, now: f64) -> Update {
-        if self.is_finished() || self.target.is_empty() {
+        if self.is_finished() || self.cursor >= self.target.len() {
             return Update::default();
         }
         let start = *self.start_ms.get_or_insert(now);
+        self.pause_for_break(now);
         let i = self.cursor;
         let expected = self.target[i];
         let first = !self.attempted[i];
@@ -257,7 +427,7 @@ impl Session {
             pos: i,
             expected,
             typed: c,
-            t_ms: now - start,
+            t_ms: now - start - self.paused_ms,
             dt_ms,
             first,
             correct,
@@ -294,7 +464,7 @@ impl Session {
         if self.cursor != i && self.cursor < self.target.len() {
             changed.push(self.cursor);
         }
-        let finished = self.cursor >= self.target.len();
+        let finished = !self.open_ended && self.cursor >= self.target.len();
         if finished {
             self.end_ms = Some(now);
         }
@@ -309,6 +479,7 @@ impl Session {
         if self.mode != ErrorMode::Free || self.is_finished() || self.cursor <= first_typeable {
             return Update::default();
         }
+        self.pause_for_break(now);
         let old = self.cursor;
         let mut j = old;
         if whole_word {
@@ -505,6 +676,123 @@ mod tests {
         assert_eq!(s.cursor(), 0);
         assert_eq!(s.typeable_len(), 5);
         assert!(!s.is_multiline());
+    }
+
+    #[test]
+    fn endless_sessions_grow_and_only_end_when_stopped() {
+        let mut s = Session::endless("ab", ErrorMode::StopOnError);
+        assert!(s.is_endless());
+        let t = type_str(&mut s, "ab", 0.0, 100.0);
+        assert!(!s.is_finished());
+        assert_eq!(s.remaining(), 0);
+        // Past the end, keys are ignored until there's more text.
+        assert_eq!(s.type_char('x', t), Update::default());
+        assert_eq!(s.keystrokes().len(), 2);
+        s.extend(" cd");
+        assert_eq!(s.len(), 5);
+        type_str(&mut s, " cd", 300.0, 100.0);
+        assert_eq!(s.correct_chars(), 5);
+        assert!(!s.is_finished());
+        // Other sessions can't grow.
+        let mut plain = Session::new("ab", ErrorMode::StopOnError);
+        plain.extend(" cd");
+        assert_eq!(plain.len(), 2);
+        assert!(!plain.stop());
+    }
+
+    #[test]
+    fn added_text_gets_its_indentation_filled_in() {
+        let mut s = Session::endless("a:\n", ErrorMode::StopOnError);
+        type_str(&mut s, "a:\n", 0.0, 100.0);
+        assert_eq!(s.cursor(), 3);
+        s.extend("  b\n    c");
+        // The cursor was at the end, so it moves over the new line's indentation.
+        assert_eq!(s.cursor(), 5);
+        assert!(s.is_auto(3) && s.is_auto(4) && !s.is_auto(5));
+        type_str(&mut s, "b\nc", 300.0, 100.0);
+        assert_eq!(s.typeable_len(), 6);
+        assert_eq!(s.correct_chars(), 6);
+    }
+
+    #[test]
+    fn breaks_are_left_out_of_endless_sessions() {
+        let mut s = Session::endless("abcde", ErrorMode::Free);
+        s.type_char('a', 0.0);
+        s.type_char('b', 1000.0);
+        // The clock moves with your key presses...
+        assert_eq!(s.elapsed_ms(1000.0), 1000.0);
+        assert_eq!(s.elapsed_ms(3000.0), 1000.0);
+        assert!(!s.is_idle(4000.0));
+        // ...so a short hesitation counts once you go on...
+        s.type_char('c', 4000.0);
+        assert_eq!(s.elapsed_ms(4000.0), 4000.0);
+        // ...and a break doesn't count at all.
+        assert!(s.is_idle(30_000.0));
+        assert_eq!(s.elapsed_ms(30_000.0), 4000.0);
+        assert_eq!(s.break_ms(30_000.0), 26_000.0);
+        s.type_char('d', 64_000.0);
+        assert!(!s.is_idle(64_000.0));
+        assert_eq!(s.keystrokes()[3].t_ms, 4000.0);
+        assert_eq!(s.keystrokes()[3].dt_ms, Some(60_000.0));
+        assert_eq!(s.elapsed_ms(64_500.0), 4000.0);
+        assert_eq!(s.break_ms(64_500.0), 60_000.0);
+        assert_eq!(s.since_start_ms(64_500.0), 64_500.0);
+        assert_eq!(s.duration_ms(), 4000.0);
+        // A break before a Backspace is left out too.
+        s.backspace(false, 100_000.0);
+        assert_eq!(s.elapsed_ms(100_000.0), 4000.0);
+        assert_eq!(s.break_ms(100_000.0), 96_000.0);
+        // Other sessions count every second.
+        let mut plain = Session::new("abc", ErrorMode::StopOnError);
+        plain.type_char('a', 0.0);
+        plain.type_char('b', 60_000.0);
+        assert_eq!(plain.duration_ms(), 60_000.0);
+        assert!(!plain.is_idle(120_000.0));
+    }
+
+    #[test]
+    fn stopping_keeps_whole_words_only() {
+        let mut s = Session::endless("one two three", ErrorMode::StopOnError);
+        // Nothing to keep during the first word.
+        type_str(&mut s, "on", 0.0, 100.0);
+        assert!(!s.stop());
+        assert!(!s.is_finished());
+        type_str(&mut s, "e tw", 200.0, 100.0);
+        s.type_char('x', 600.0); // a mistake on the "o" of "two"
+        assert!(s.stop());
+        assert!(s.is_finished());
+        assert_eq!(s.target().iter().collect::<String>(), "one ");
+        assert_eq!(s.keystrokes().len(), 4);
+        assert_eq!(s.correct_chars(), 4);
+        assert_eq!(s.live(10_000.0).errors, 0);
+        // It ends at the last key kept: the space, at 300 ms.
+        assert_eq!(s.duration_ms(), 300.0);
+        assert!(!s.stop());
+        // Stopping between words keeps the last word.
+        let mut s = Session::endless("one two three", ErrorMode::Free);
+        type_str(&mut s, "one two", 0.0, 100.0);
+        assert!(s.stop());
+        assert_eq!(s.len(), 7);
+        let a = crate::analysis::analyze(&s);
+        assert_eq!(a.words, vec!["one", "two"]);
+        assert_eq!(a.chars, 7);
+    }
+
+    #[test]
+    fn recent_speed_follows_the_last_stretch() {
+        let mut s = Session::endless(&"a".repeat(200), ErrorMode::StopOnError);
+        assert_eq!(s.recent_wpm(0.0, 30_000.0), None);
+        // 50 keys over the first minute, then 50 in the next 30 seconds.
+        for i in 0..50 {
+            s.type_char('a', i as f64 * 1200.0);
+        }
+        for i in 0..50 {
+            s.type_char('a', 60_000.0 + i as f64 * 600.0);
+        }
+        let now = 89_400.0;
+        let recent = s.recent_wpm(now, 30_000.0).unwrap();
+        assert!((recent - 20.0).abs() < 0.5, "{recent}");
+        assert!(s.live(now).wpm < 15.0);
     }
 
     #[test]

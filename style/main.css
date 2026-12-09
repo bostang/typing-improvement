@@ -915,6 +915,45 @@ h4 {
   }
 }
 
+/* ------------------------------------------------------------ endless practice */
+
+/* Typing time: the one big number while an endless session runs. */
+.endless-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 12px;
+}
+
+.endless-time {
+  font-size: 40px;
+  font-weight: 650;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.endless.idle .endless-time {
+  color: var(--ink-3);
+}
+
+.endless.idle .endless-clock .live-label {
+  color: var(--warn-ink);
+}
+
+/* Pieces of endless text flow on as one text. */
+.piece {
+  display: inline;
+}
+
+.endless-profile {
+  margin: 4px 0 8px;
+}
+
+.endless-chart-hint {
+  margin: 0;
+}
+
 .progress {
   height: 4px;
   overflow: hidden;
@@ -1010,6 +1049,53 @@ h4 {
 .stat-label {
   color: var(--ink-2);
   font-size: 12px;
+}
+
+/* Endurance results: a verdict, figures, and speed through the session. */
+.endurance-verdict {
+  margin: 4px 0 2px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 14px 0 4px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.tile-label {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.tile-value {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.tile-sub,
+.tile-delta {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.tile-delta.up {
+  color: var(--good-ink);
+}
+
+.tile-delta.down {
+  color: var(--bad-ink);
 }
 
 .results-actions {
@@ -1169,6 +1255,24 @@ h4 {
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
+}
+
+/* A line to compare with, e.g. your opening pace. */
+.chart-ref {
+  stroke: var(--ink-3);
+  stroke-width: 1;
+  stroke-dasharray: 5 4;
+}
+
+.chart-ref-label {
+  position: absolute;
+  right: 0;
+  padding: 0 2px;
+  color: var(--ink-2);
+  font-size: 11px;
+  white-space: nowrap;
+  transform: translateY(-120%);
+  pointer-events: none;
 }
 
 .chart-ylabel,

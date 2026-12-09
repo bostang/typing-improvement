@@ -1,0 +1,126 @@
+{
+  "about": "C++ snippets for code practice. See ../README.md.",
+  "language": "C++",
+  "snippets": [
+    {
+      "title": "Average of a vector",
+      "code": [
+        "#include <iostream>",
+        "#include <vector>",
+        "",
+        "int main() {",
+        "    std::vector<int> scores{72, 88, 95, 61};",
+        "    int total = 0;",
+        "    for (int s : scores) {",
+        "        total += s;",
+        "    }",
+        "    double avg = static_cast<double>(total) / scores.size();",
+        "    std::cout << \"Average: \" << avg << '\\n';",
+        "    return 0;",
+        "}"
+      ]
+    },
+    {
+      "title": "A small class",
+      "code": [
+        "class Counter {",
+        "public:",
+        "    explicit Counter(int start = 0) : value_(start) {}",
+        "",
+        "    void increment() { ++value_; }",
+        "    int value() const { return value_; }",
+        "",
+        "private:",
+        "    int value_;",
+        "};"
+      ]
+    },
+    {
+      "title": "Function template",
+      "code": [
+        "template <typename T>",
+        "const T& clamp_to(const T& v, const T& lo, const T& hi) {",
+        "    if (v < lo) return lo;",
+        "    if (hi < v) return hi;",
+        "    return v;",
+        "}"
+      ]
+    },
+    {
+      "title": "Sorting with a lambda",
+      "code": [
+        "struct Player {",
+        "    std::string name;",
+        "    int score;",
+        "};",
+        "",
+        "void rank(std::vector<Player>& players) {",
+        "    auto by_score = [](const Player& a, const Player& b) {",
+        "        return a.score > b.score;",
+        "    };",
+        "    std::sort(players.begin(), players.end(), by_score);",
+        "}"
+      ]
+    },
+    {
+      "title": "Counting words",
+      "code": [
+        "using WordCounts = std::unordered_map<std::string, int>;",
+        "",
+        "WordCounts count_words(const std::string& text) {",
+        "    WordCounts counts;",
+        "    std::istringstream in(text);",
+        "    std::string word;",
+        "    while (in >> word) {",
+        "        ++counts[word];",
+        "    }",
+        "    return counts;",
+        "}"
+      ]
+    },
+    {
+      "title": "Smart pointers",
+      "code": [
+        "struct Node {",
+        "    int value;",
+        "    std::unique_ptr<Node> next;",
+        "};",
+        "",
+        "void push_front(std::unique_ptr<Node>& head, int value) {",
+        "    auto node = std::make_unique<Node>();",
+        "    node->value = value;",
+        "    node->next = std::move(head);",
+        "    head = std::move(node);",
+        "}"
+      ]
+    },
+    {
+      "title": "Binary search",
+      "code": [
+        "int find_index(const std::vector<int>& v, int target) {",
+        "    auto it = std::lower_bound(v.begin(), v.end(), target);",
+        "    if (it != v.end() && *it == target) {",
+        "        return static_cast<int>(it - v.begin());",
+        "    }",
+        "    return -1;",
+        "}"
+      ]
+    },
+    {
+      "title": "Reading a file",
+      "code": [
+        "std::vector<std::string> read_lines(const std::string& path) {",
+        "    std::ifstream file(path);",
+        "    if (!file) {",
+        "        throw std::runtime_error(\"cannot open \" + path);",
+        "    }",
+        "    std::vector<std::string> lines;",
+        "    for (std::string line; std::getline(file, line);) {",
+        "        lines.push_back(line);",
+        "    }",
+        "    return lines;",
+        "}"
+      ]
+    }
+  ]
+}

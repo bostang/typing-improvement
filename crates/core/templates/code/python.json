@@ -1,0 +1,133 @@
+{
+  "about": "Python snippets for code practice. See ../README.md.",
+  "language": "Python",
+  "snippets": [
+    {
+      "title": "Binary search",
+      "code": [
+        "def binary_search(items, target):",
+        "    lo, hi = 0, len(items) - 1",
+        "    while lo <= hi:",
+        "        mid = (lo + hi) // 2",
+        "        if items[mid] == target:",
+        "            return mid",
+        "        if items[mid] < target:",
+        "            lo = mid + 1",
+        "        else:",
+        "            hi = mid - 1",
+        "    return -1"
+      ]
+    },
+    {
+      "title": "Most common words",
+      "code": [
+        "from collections import Counter",
+        "",
+        "def top_words(text, n=5):",
+        "    words = [w.strip(\".,!?\").lower() for w in text.split()]",
+        "    counts = Counter(w for w in words if w)",
+        "    return counts.most_common(n)"
+      ]
+    },
+    {
+      "title": "Dataclass",
+      "code": [
+        "from dataclasses import dataclass, field",
+        "",
+        "@dataclass",
+        "class Invoice:",
+        "    number: str",
+        "    items: list[tuple[str, float]] = field(default_factory=list)",
+        "",
+        "    def total(self) -> float:",
+        "        return round(sum(price for _, price in self.items), 2)"
+      ]
+    },
+    {
+      "title": "Reading a CSV file",
+      "code": [
+        "import csv",
+        "",
+        "def load_prices(path):",
+        "    prices = {}",
+        "    with open(path, newline=\"\") as f:",
+        "        for row in csv.DictReader(f):",
+        "            prices[row[\"sku\"]] = float(row[\"price\"])",
+        "    return prices"
+      ]
+    },
+    {
+      "title": "Generator",
+      "code": [
+        "def fibonacci(limit):",
+        "    a, b = 0, 1",
+        "    while a < limit:",
+        "        yield a",
+        "        a, b = b, a + b",
+        "",
+        "print(list(fibonacci(100)))"
+      ]
+    },
+    {
+      "title": "Timing decorator",
+      "code": [
+        "import time",
+        "from functools import wraps",
+        "",
+        "def timed(func):",
+        "    @wraps(func)",
+        "    def wrapper(*args, **kwargs):",
+        "        start = time.perf_counter()",
+        "        result = func(*args, **kwargs)",
+        "        elapsed = time.perf_counter() - start",
+        "        print(f\"{func.__name__} took {elapsed:.3f}s\")",
+        "        return result",
+        "    return wrapper"
+      ]
+    },
+    {
+      "title": "Grouping with a dict",
+      "code": [
+        "from collections import defaultdict",
+        "",
+        "def group_by_city(people):",
+        "    groups = defaultdict(list)",
+        "    for person in people:",
+        "        groups[person[\"city\"]].append(person[\"name\"])",
+        "    return {c: sorted(names) for c, names in groups.items()}"
+      ]
+    },
+    {
+      "title": "Handling bad input",
+      "code": [
+        "def parse_age(value):",
+        "    try:",
+        "        age = int(value)",
+        "    except (TypeError, ValueError):",
+        "        return None",
+        "    if not 0 <= age <= 130:",
+        "        raise ValueError(f\"age out of range: {age}\")",
+        "    return age"
+      ]
+    },
+    {
+      "title": "A small class",
+      "code": [
+        "class Stack:",
+        "    def __init__(self):",
+        "        self._items = []",
+        "",
+        "    def push(self, item):",
+        "        self._items.append(item)",
+        "",
+        "    def pop(self):",
+        "        if not self._items:",
+        "            raise IndexError(\"pop from empty stack\")",
+        "        return self._items.pop()",
+        "",
+        "    def __len__(self):",
+        "        return len(self._items)"
+      ]
+    }
+  ]
+}

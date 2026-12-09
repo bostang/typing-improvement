@@ -18,6 +18,8 @@ browser (Leptos + WebAssembly)  ──cookie──▶  typing-server (Axum)  ─
 ## What happens where
 
 - **Typing, timing and analysis happen in the browser**, so typing never waits on the network. Each keystroke goes through the engine (`engine.rs`); when a text is finished, `analysis.rs` turns the keystrokes into a session summary (speed, accuracy, consistency, per-key and per-letter-pair errors and timing, mix-ups, problem words).
+- **Endless practice** runs the same engine with an open end: `endless.rs` makes the text a piece at a time, `Session::extend` adds it ahead of the cursor, and gaps of more than 5 seconds between key presses are left out of the time. `Session::stop` ends the session at the last whole word, and `endurance.rs` cuts its typing time into windows to show how speed held up. The browser puts the text on the page a piece at a time and takes text far behind the cursor off again, so hours of typing stay light.
+- **Practice content** (word lists, documents, code snippets, Excel formula and number templates) is JSON in `crates/core/templates/`, built into the app with `include_str!`. `template.rs` fills in the templates: `{int(1, 6)}`, `{pick(months)}`, arithmetic, shared `let` values, and each generator's own functions such as `cell()` or `money()`. The tests read every file and fill in every template.
 - **The server stores it.** The browser sends the session to `POST /api/sessions`. The server merges it into your long-term profile with the same `profile.rs` code the browser uses, so both always agree.
 - **Loading the app** calls `GET /api/session` (are you signed in, which AI keys exist) and then `GET /api/data` (settings, skill profile with recent sessions, library with the word bank, and usage totals, in one response).
 - **Settings changes** are saved with `PUT /api/settings` shortly after you change something.
@@ -77,14 +79,17 @@ sqlite3 -readonly data/typing-coach.db "SELECT ts, model, cost FROM generations 
 
 ```
 crates/core/src/
-  engine.rs       keystroke state machine (stop on mistakes / keep going)
+  engine.rs       keystroke state machine (stop on mistakes / keep going, endless sessions)
   analysis.rs     per-session statistics
+  endurance.rs    how speed holds up over a long session
+  endless.rs      endless practice text, a piece at a time
   profile.rs      long-term weighted skill profile and weakness ranking
   drills.rs       offline drill generator
   excel.rs        Excel formula practice (random cells, ranges and criteria)
   code.rs         code snippets in Java, C++, Python, Rust and HTML/XML
   numbers.rs      number practice: sentences, digit groups, data-entry records
   paragraphs.rs   multi-line documents and the line-break drill
+  template.rs     fills in the formula and number templates
   prompt.rs       shared instructions, Claude request (cache-friendly layout) and response parsing
   gemini.rs       Gemini request (with the extra examples for caching) and response parsing
   pricing.rs      providers, model prices, token cost and cache savings
@@ -95,6 +100,7 @@ crates/core/src/
   words.rs        built-in English word list for drills
   rng.rs          small deterministic random numbers for drills
   api.rs          request and response types shared by the browser and the server
+crates/core/templates/   practice content as JSON (see its README.md)
 crates/server/src/
   main.rs         command line: serve, user add / passwd / list
   lib.rs          shared server state
@@ -113,6 +119,7 @@ src/              the web app
   account.rs      sign-in page, account settings, moving old browser data
   state.rs        app state and actions
   practice.rs     typing view and results
+  endless_view.rs endless typing area and the endurance card
   insights.rs     progress, focus list, heatmap
   charts.rs       line chart, bars, keyboard heatmap
   library_view.rs, settings_view.rs, storage.rs

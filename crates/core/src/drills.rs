@@ -292,11 +292,11 @@ fn decorate(words: &mut Vec<String>, t: &Targets, rng: &mut Rng) {
             }
         }
     }
-    if has('=') {
-        const OPS: [&str; 5] = ["=", "==", "+=", "+", "=>"];
+    let ops = words::operators();
+    if has('=') && !ops.is_empty() {
         for i in (1..words.len()).rev() {
             if rng.chance(0.1) {
-                words.insert(i, OPS[rng.below(OPS.len())].to_string());
+                words.insert(i, ops[rng.below(ops.len())].to_string());
             }
         }
     }

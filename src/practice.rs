@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use leptos::prelude::*;
 use leptos::{ev, html};
-use typing_core::analysis::analyze;
+use typing_core::analysis::{analyze, SessionAnalysis};
 use typing_core::api::RecordSession;
 use typing_core::code::{self, Language};
 use typing_core::engine::{CharState, Session, Update as KeyUpdate};
@@ -20,18 +20,27 @@ use typing_core::text::TextStyle;
 use wasm_bindgen::JsCast;
 
 use crate::charts::{LineChart, XKind};
+use crate::endless_view::{EndlessArea, EndlessSource, EndurancePanel};
 use crate::state::{
-    category_label, fmt_duration, now_ms, perf_now, AppState, DrillKind, PracticeText,
-    SessionResult, SourceTab, TextKind, View,
+    category_label, fmt_duration, now_ms, perf_now, AppState, DrillKind, EndlessResult,
+    PracticeText, SessionResult, SourceTab, TextKind, View,
 };
 
 #[component]
 pub fn PracticeView() -> impl IntoView {
     let state = expect_context::<AppState>();
 
-    // Esc restarts the current text (also from the results screen).
+    // Esc restarts the current text (also from the results screen). During
+    // endless practice it stops instead (the endless typing area handles that).
     let handle = window_event_listener(ev::keydown, move |ev| {
+        let endless_running = state.result.with_untracked(Option::is_none)
+            && state.current.with_untracked(|c| {
+                c.as_ref()
+                    .is_some_and(|t| matches!(t.kind, TextKind::Endless(_)))
+            });
         if ev.key() == "Escape"
+            && !ev.default_prevented()
+            && !endless_running
             && state.view.get_untracked() == View::Practice
             && state.current.with_untracked(Option::is_some)
             && !is_form_field(&ev)
@@ -46,6 +55,9 @@ pub fn PracticeView() -> impl IntoView {
         state.run.track();
         match (state.current.get(), state.result.get()) {
             (_, Some(r)) => view! { <ResultsPanel result=r/> }.into_any(),
+            (Some(t), None) if matches!(t.kind, TextKind::Endless(_)) => {
+                view! { <EndlessArea text=t/> }.into_any()
+            }
             (Some(t), None) => view! { <TypingArea text=t/> }.into_any(),
             (None, None) => view! { <Welcome/> }.into_any(),
         }
@@ -59,7 +71,7 @@ pub fn PracticeView() -> impl IntoView {
     }
 }
 
-fn is_form_field(ev: &web_sys::KeyboardEvent) -> bool {
+pub(crate) fn is_form_field(ev: &web_sys::KeyboardEvent) -> bool {
     ev.target()
         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
         .map(|el| {
@@ -72,7 +84,7 @@ fn is_form_field(ev: &web_sys::KeyboardEvent) -> bool {
         .unwrap_or(false)
 }
 
-fn blur_active_element() {
+pub(crate) fn blur_active_element() {
     if let Some(el) = document()
         .active_element()
         .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
@@ -109,6 +121,7 @@ fn SourcePanel() -> impl IntoView {
                 {tab(SourceTab::Code, fixed("💻 Code"))}
                 {tab(SourceTab::Numbers, fixed("🔢 Numbers"))}
                 {tab(SourceTab::Paragraphs, fixed("📄 Paragraphs"))}
+                {tab(SourceTab::Endless, fixed("♾️ Endless"))}
             </div>
             {move || match state.source_tab.get() {
                 SourceTab::Ai => view! { <AiSource/> }.into_any(),
@@ -119,6 +132,7 @@ fn SourcePanel() -> impl IntoView {
                 SourceTab::Code => view! { <CodeSource/> }.into_any(),
                 SourceTab::Numbers => view! { <NumbersSource/> }.into_any(),
                 SourceTab::Paragraphs => view! { <ParagraphSource/> }.into_any(),
+                SourceTab::Endless => view! { <EndlessSource/> }.into_any(),
             }}
         </div>
     }
@@ -416,7 +430,7 @@ fn CodeSource() -> impl IntoView {
     let topics = move || {
         settings.with(|s| {
             let list = code::snippets(s.code_language);
-            let names: Vec<&str> = list.iter().map(|x| x.title).collect();
+            let names: Vec<&str> = list.iter().map(|x| x.title.as_str()).collect();
             format!("{} snippets: {}.", list.len(), names.join(", "))
         })
     };
@@ -652,9 +666,64 @@ fn Welcome() -> impl IntoView {
 
 // ---------------------------------------------------------------- typing area
 
+/// Record a finished session (profile, library, server) and show its results.
+pub(crate) fn show_result(
+    state: AppState,
+    t: PracticeText,
+    mut analysis: SessionAnalysis,
+    endless: Option<EndlessResult>,
+) {
+    // Code tokens, formulas and bare numbers don't become problem words.
+    analysis.retain_words(|w| t.style.keeps_word(w));
+    let ts = now_ms();
+    let (prev_best, has_history) = state
+        .profile
+        .with_untracked(|p| (p.best_wpm(), !p.history.is_empty()));
+    let summary = SessionSummary {
+        ts,
+        wpm: analysis.wpm,
+        raw_wpm: analysis.raw_wpm,
+        accuracy: analysis.accuracy,
+        consistency: analysis.consistency,
+        duration_ms: analysis.duration_ms,
+        chars: analysis.chars,
+        errors: analysis.errors,
+        kind: t.kind.label().to_string(),
+        title: t.title.clone(),
+    };
+    // Update the screen at once; the server applies the same calculation.
+    state
+        .profile
+        .update(|p| p.record(&analysis, summary.clone()));
+    let saved_id = match &t.kind {
+        TextKind::Saved { id } => Some(id.clone()),
+        TextKind::Endless(_) => None,
+        _ => state
+            .library
+            .with_untracked(|l| l.find_by_text(&t.text).map(|p| p.id.clone())),
+    };
+    if let Some(id) = &saved_id {
+        state
+            .library
+            .update(|l| l.record_practice(id, analysis.wpm, analysis.accuracy, ts));
+    }
+    state.record_session(RecordSession {
+        analysis: analysis.clone(),
+        summary,
+        passage_id: saved_id,
+    });
+    let new_best = has_history && analysis.wpm > prev_best && analysis.accuracy >= 90.0;
+    state.result.set(Some(SessionResult {
+        text: t,
+        analysis,
+        new_best,
+        endless,
+    }));
+}
+
 const CUR: u8 = 8;
 
-fn cell_code(s: &Session, i: usize) -> u8 {
+pub(crate) fn cell_code(s: &Session, i: usize) -> u8 {
     let base = match s.state(i) {
         CharState::Pending => 0,
         CharState::Correct => 1,
@@ -665,7 +734,7 @@ fn cell_code(s: &Session, i: usize) -> u8 {
 }
 
 /// `extra` adds " sp" for spaces or " nl" for line breaks.
-fn cell_class(code: u8, extra: &'static str) -> String {
+pub(crate) fn cell_class(code: u8, extra: &'static str) -> String {
     let mut c = String::from("ch");
     c.push_str(match code & 7 {
         1 => " ok",
@@ -681,7 +750,7 @@ fn cell_class(code: u8, extra: &'static str) -> String {
 }
 
 /// Each word together with the space or line break that follows it.
-fn word_groups(chars: &[char]) -> Vec<(usize, usize)> {
+pub(crate) fn word_groups(chars: &[char]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start = 0;
     for i in 0..chars.len() {
@@ -695,7 +764,7 @@ fn word_groups(chars: &[char]) -> Vec<(usize, usize)> {
 
 /// Scroll the text so the caret's line stays in view, with about `context` lines
 /// of what you've typed above it.
-fn keep_caret_visible(container: NodeRef<html::Div>, cursor: usize, context: i32) {
+pub(crate) fn keep_caret_visible(container: NodeRef<html::Div>, cursor: usize, context: i32) {
     let Some(box_el) = container.get_untracked() else {
         return;
     };
@@ -741,52 +810,8 @@ fn TypingArea(text: PracticeText) -> impl IntoView {
 
     let finish = move || {
         finished.set_value(true);
-        let t = text_sv.get_value();
-        let mut analysis = session.with_value(analyze);
-        // Code tokens, formulas and bare numbers don't become problem words.
-        analysis.retain_words(|w| t.style.keeps_word(w));
-        let ts = now_ms();
-        let (prev_best, has_history) = state
-            .profile
-            .with_untracked(|p| (p.best_wpm(), !p.history.is_empty()));
-        let summary = SessionSummary {
-            ts,
-            wpm: analysis.wpm,
-            raw_wpm: analysis.raw_wpm,
-            accuracy: analysis.accuracy,
-            consistency: analysis.consistency,
-            duration_ms: analysis.duration_ms,
-            chars: analysis.chars,
-            errors: analysis.errors,
-            kind: t.kind.label().to_string(),
-            title: t.title.clone(),
-        };
-        // Update the screen at once; the server applies the same calculation.
-        state
-            .profile
-            .update(|p| p.record(&analysis, summary.clone()));
-        let saved_id = match &t.kind {
-            TextKind::Saved { id } => Some(id.clone()),
-            _ => state
-                .library
-                .with_untracked(|l| l.find_by_text(&t.text).map(|p| p.id.clone())),
-        };
-        if let Some(id) = &saved_id {
-            state
-                .library
-                .update(|l| l.record_practice(id, analysis.wpm, analysis.accuracy, ts));
-        }
-        state.record_session(RecordSession {
-            analysis: analysis.clone(),
-            summary,
-            passage_id: saved_id,
-        });
-        let new_best = has_history && analysis.wpm > prev_best && analysis.accuracy >= 90.0;
-        state.result.set(Some(SessionResult {
-            text: t,
-            analysis,
-            new_best,
-        }));
+        let analysis = session.with_value(analyze);
+        show_result(state, text_sv.get_value(), analysis, None);
     };
 
     let apply = move |u: KeyUpdate, now: f64| {
@@ -911,6 +936,7 @@ fn TypingArea(text: PracticeText) -> impl IntoView {
         TextKind::Code(_) => "Code".into(),
         TextKind::Numbers(_) => "Numbers".into(),
         TextKind::Paragraphs(_) => "Paragraphs".into(),
+        TextKind::Endless(_) => "Endless".into(),
     };
     let t_for_save = text.clone();
     let text_for_check = text.text.clone();
@@ -1055,7 +1081,10 @@ fn ResultsPanel(result: SessionResult) -> impl IntoView {
         TextKind::Numbers(_) => "New numbers",
         TextKind::Paragraphs(ParagraphStyle::Documents) => "Next document",
         TextKind::Paragraphs(ParagraphStyle::Lines) => "New line drill",
+        TextKind::Endless(_) => "New endless session",
     };
+    let endless = result.endless.clone();
+    let is_endless = endless.is_some();
     let is_ai = matches!(t.kind, TextKind::Ai { .. });
     let text_for_check = t.text.clone();
     let is_saved = move || state.saved_id_for(&text_for_check).is_some();
@@ -1090,11 +1119,15 @@ fn ResultsPanel(result: SessionResult) -> impl IntoView {
                 <button class="btn primary" disabled=move || is_ai && state.generating.get() on:click=move |_| state.next_text()>
                     {move || if is_ai && state.generating.get() { "Writing…" } else { next_label }}
                 </button>
-                <button class="btn" on:click=move |_| state.restart()>"Retry (Esc)"</button>
+                {(!is_endless).then(|| view! {
+                    <button class="btn" on:click=move |_| state.restart()>"Retry (Esc)"</button>
+                })}
                 <button class="btn" on:click=move |_| state.start_drill(DrillKind::Mistakes)>"Practise my mistakes"</button>
-                <button class=move || if is_saved() { "btn saved" } else { "btn" } on:click=move |_| { state.save_text(&t_save); }>
-                    {move || if is_saved_label() { "★ Saved" } else { "☆ Save passage" }}
-                </button>
+                {(!is_endless).then(|| view! {
+                    <button class=move || if is_saved() { "btn saved" } else { "btn" } on:click=move |_| { state.save_text(&t_save); }>
+                        {move || if is_saved_label() { "★ Saved" } else { "☆ Save passage" }}
+                    </button>
+                })}
             </div>
             {move || state.gen_error.get().map(|e| view! { <div class="callout error">{e}</div> })}
 
@@ -1106,17 +1139,30 @@ fn ResultsPanel(result: SessionResult) -> impl IntoView {
                 </div>
             })}
 
-            <div class="grid-2">
-                <div class="card">
-                    <h3>"Speed over time"</h3>
-                    <p class="muted small">"Net words per minute from the start; ticks mark seconds with mistakes."</p>
-                    <LineChart points=points markers=error_marks x_kind=XKind::Seconds y_unit="wpm" height=170.0 label="Speed over time"/>
-                </div>
-                <div class="card">
-                    <h3>"Trouble spots"</h3>
-                    {trouble_view}
-                </div>
-            </div>
+            {match endless {
+                Some(e) => view! {
+                    <EndurancePanel result=e duration_ms=a.duration_ms/>
+                    <div class="card">
+                        <h3>"Trouble spots"</h3>
+                        {trouble_view}
+                    </div>
+                }
+                .into_any(),
+                None => view! {
+                    <div class="grid-2">
+                        <div class="card">
+                            <h3>"Speed over time"</h3>
+                            <p class="muted small">"Net words per minute from the start; ticks mark seconds with mistakes."</p>
+                            <LineChart points=points markers=error_marks x_kind=XKind::Seconds y_unit="wpm" height=170.0 label="Speed over time"/>
+                        </div>
+                        <div class="card">
+                            <h3>"Trouble spots"</h3>
+                            {trouble_view}
+                        </div>
+                    </div>
+                }
+                .into_any(),
+            }}
 
             {has_words.then(|| view! {
                 <div class="card">

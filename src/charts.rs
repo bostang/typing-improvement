@@ -130,6 +130,9 @@ pub fn LineChart(
     /// Upper bound for the y axis (e.g. 100 for percentages).
     #[prop(optional)]
     y_cap: Option<f64>,
+    /// A dashed horizontal line to compare with, and its label (e.g. an earlier pace).
+    #[prop(optional)]
+    reference: Option<(f64, &'static str)>,
     #[prop(optional)] decimals: usize,
     #[prop(default = 180.0)] height: f64,
 ) -> impl IntoView {
@@ -150,11 +153,13 @@ pub fn LineChart(
         XKind::Session => (first_x - 1.0, first_x + 1.0),
     };
 
-    // y domain
+    // y domain (the reference line stays in view)
     let (min_v, max_v) = points
         .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
-            (lo.min(p.1), hi.max(p.1))
+        .map(|p| p.1)
+        .chain(reference.map(|r| r.0))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+            (lo.min(v), hi.max(v))
         });
     let mut lo = match y_floor {
         Some(f) => min_v.min(f),
@@ -221,6 +226,23 @@ pub fn LineChart(
             }
         })
         .collect_view();
+
+    let reference_line = reference.map(|(v, text)| {
+        let y = format!("{:.2}", yp(v));
+        let label = format!("{text} {}", with_unit(fmt_dec(v, decimals), y_unit));
+        (
+            view! {
+                <line class="chart-ref" x1="0" x2="100" y1=y.clone() y2=y vector-effect="non-scaling-stroke"></line>
+            },
+            view! {
+                <span class="chart-ref-label" style=format!("top:{:.2}%", yp(v))>{label}</span>
+            },
+        )
+    });
+    let (reference_svg, reference_label) = match reference_line {
+        Some((line, label)) => (Some(line), Some(label)),
+        None => (None, None),
+    };
 
     let marks = markers
         .iter()
@@ -314,10 +336,12 @@ pub fn LineChart(
             <div class="chart-plot" style=format!("height:{height}px")>
                 <svg class="chart-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                     {grid}
+                    {reference_svg}
                     <path class="chart-line" d=path vector-effect="non-scaling-stroke"></path>
                 </svg>
                 {y_labels}
                 {x_labels}
+                {reference_label}
                 {marks}
                 {dots}
                 <div

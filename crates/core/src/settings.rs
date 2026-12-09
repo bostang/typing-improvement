@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::code::Language;
+use crate::endless::EndlessSource;
 use crate::engine::ErrorMode;
 use crate::excel::ExcelLevel;
 use crate::numbers::NumberStyle;
@@ -109,6 +110,8 @@ pub struct Settings {
     pub excel_level: ExcelLevel,
     pub number_style: NumberStyle,
     pub paragraph_style: ParagraphStyle,
+    /// What endless practice types.
+    pub endless_source: EndlessSource,
 }
 
 impl Default for Settings {
@@ -131,6 +134,7 @@ impl Default for Settings {
             excel_level: ExcelLevel::default(),
             number_style: NumberStyle::default(),
             paragraph_style: ParagraphStyle::default(),
+            endless_source: EndlessSource::default(),
         }
     }
 }
@@ -195,6 +199,7 @@ mod tests {
         // Saved before code, Excel, number and line practice existed.
         assert_eq!(s.code_language, Language::Python);
         assert_eq!(s.excel_level, ExcelLevel::Intermediate);
+        assert_eq!(s.endless_source, EndlessSource::CommonWords);
         assert_eq!(s.gemini_model, "gemini-4-hydrogen");
         let mut good = Settings {
             model: "claude-haiku-5-5".into(),
@@ -231,6 +236,7 @@ mod tests {
         let practice = Settings {
             code_language: Language::Rust,
             number_style: NumberStyle::Records,
+            endless_source: EndlessSource::Documents,
             ..Settings::default()
         };
         let back: Settings =
