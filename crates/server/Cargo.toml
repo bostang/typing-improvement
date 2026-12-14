@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 typing-core = { path = "../core" }
-argon2 = "0.5"
+argon2 = "0.6"
 axum = "0.8"
 base64 = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
